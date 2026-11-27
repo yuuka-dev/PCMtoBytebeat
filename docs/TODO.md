@@ -4,9 +4,8 @@
 
 ## Phase 1 の後に相談するもの
 
-- README（ユーザーレベルのテンプレートに沿う．バッジの GitHub ユーザー名は `yuuka-dev`）．
-- GitHub Actions の CI（MSVC / GCC / Clang のマトリクス）．Windows 側に GCC / Clang が無いので，3 コンパイラでのビルド確認は CI が一番確実．
 - `dev → main` のマージとリリース手順．
+- CI にサニタイザ（ASan / UBSan）のジョブを足す．
 
 ## 改善案
 
