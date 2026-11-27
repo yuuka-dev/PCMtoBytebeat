@@ -31,6 +31,7 @@ add_library(wav2beat_core STATIC
   src/audio/decode.cpp
   src/audio/resample.cpp
   src/audio/quantize.cpp
+  src/beat/ir.cpp
 )
 target_include_directories(wav2beat_core PUBLIC src)
 target_link_libraries(wav2beat_core PRIVATE w2b_dr_libs)
@@ -50,6 +51,7 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_decode.cpp
     tests/test_resample.cpp
     tests/test_quantize.cpp
+    tests/test_ir.cpp
   )
   target_include_directories(wav2beat_tests PRIVATE tests)
   target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
