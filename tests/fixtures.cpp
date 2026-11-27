@@ -250,4 +250,53 @@ void write_silent_mp3(const std::filesystem::path& path, int frames) {
     write_bytes(path, out);
 }
 
+std::string first_literal(const std::string& expr) {
+    const std::size_t open = expr.find('"');
+    if (open == std::string::npos) {
+        throw std::runtime_error("fixture: no string literal in expression");
+    }
+    std::string out;
+    for (std::size_t i = open + 1; i < expr.size(); ++i) {
+        if (expr[i] == '\\' && i + 1 < expr.size()) {
+            out += expr[i];
+            out += expr[++i];
+        } else if (expr[i] == '"') {
+            return out;
+        } else {
+            out += expr[i];
+        }
+    }
+    throw std::runtime_error("fixture: unterminated string literal");
+}
+
+std::string unescape_js(const std::string& literal) {
+    std::string out;
+    for (std::size_t i = 0; i < literal.size(); ++i) {
+        if (literal[i] == '\\' && i + 1 < literal.size()) {
+            ++i;
+        }
+        out += literal[i];
+    }
+    return out;
+}
+
+std::string unescape_c(const std::string& literal) {
+    // トライグラフ：??= ??( ??/ ??) ??' ??< ??! ??> ??-  →  # [ \ ] ^ { | } ~
+    const std::string from = "=(/)'<!>-";
+    const std::string to = "#[\\]^{|}~";
+    std::string replaced;
+    for (std::size_t i = 0; i < literal.size(); ++i) {
+        if (i + 2 < literal.size() && literal[i] == '?' && literal[i + 1] == '?') {
+            const std::size_t k = from.find(literal[i + 2]);
+            if (k != std::string::npos) {
+                replaced += to[k];
+                i += 2;
+                continue;
+            }
+        }
+        replaced += literal[i];
+    }
+    return unescape_js(replaced);  // 使うエスケープ（\\ \" \?）は「バックスラッシュを外す」だけで解ける
+}
+
 }  // namespace fx

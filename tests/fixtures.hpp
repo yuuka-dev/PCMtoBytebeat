@@ -53,4 +53,12 @@ void write_flac16(const std::filesystem::path& path, std::span<const std::int16_
 // 無音の MPEG-1 Layer III フレーム（44100 Hz，モノラル，128 kbps）を frames 個並べた MP3．
 void write_silent_mp3(const std::filesystem::path& path, int frames);
 
+// ---- 式テキストの検査 ----
+// 式の中で最初に現れる文字列リテラルの中身（引用符の内側，エスケープは解かない）．
+std::string first_literal(const std::string& expr);
+// JS の規則でエスケープを解く．
+std::string unescape_js(const std::string& literal);
+// C の規則で解く：先にトライグラフを置換し（翻訳フェーズ 1），そのあとエスケープを解く．
+std::string unescape_c(const std::string& literal);
+
 }  // namespace fx
