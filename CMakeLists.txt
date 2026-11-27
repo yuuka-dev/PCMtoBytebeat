@@ -26,7 +26,16 @@ add_library(w2b_dr_libs STATIC src/audio/dr_libs_impl.cpp)
 target_include_directories(w2b_dr_libs SYSTEM PUBLIC third_party/dr_libs)
 target_compile_definitions(w2b_dr_libs PUBLIC DR_WAV_NO_STDIO DR_FLAC_NO_STDIO DR_MP3_NO_STDIO)
 
+# 本体のロジック．exe とテストの両方がリンクする．
+add_library(wav2beat_core STATIC
+  src/audio/decode.cpp
+)
+target_include_directories(wav2beat_core PUBLIC src)
+target_link_libraries(wav2beat_core PRIVATE w2b_dr_libs)
+w2b_set_warnings(wav2beat_core)
+
 add_executable(wav2beat src/main.cpp)
+target_link_libraries(wav2beat PRIVATE wav2beat_core)
 w2b_set_warnings(wav2beat)
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT wav2beat)
 
@@ -34,11 +43,13 @@ if(WAV2BEAT_BUILD_TESTS)
   enable_testing()
   add_executable(wav2beat_tests
     tests/test_main.cpp
+    tests/fixtures.cpp
     tests/test_smoke.cpp
+    tests/test_decode.cpp
   )
-  target_include_directories(wav2beat_tests PRIVATE src tests)
+  target_include_directories(wav2beat_tests PRIVATE tests)
   target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
-  target_link_libraries(wav2beat_tests PRIVATE w2b_dr_libs)
+  target_link_libraries(wav2beat_tests PRIVATE wav2beat_core w2b_dr_libs)
   w2b_set_warnings(wav2beat_tests)
   add_test(NAME wav2beat_tests COMMAND wav2beat_tests)
 endif()
