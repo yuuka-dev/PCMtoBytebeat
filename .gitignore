@@ -1,0 +1,19 @@
+# ビルド成果物
+build/
+out/
+
+# 音声ファイル（権利まわり．リポジトリに入れない）
+*.wav
+*.mp3
+*.flac
+*.ogg
+
+# 出力した式ファイル
+*.beat.txt
+
+# Claude Code
+.claude/
+
+# IDE
+.vs/
+CMakeUserPresets.json
