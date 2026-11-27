@@ -34,6 +34,8 @@ add_library(wav2beat_core STATIC
   src/beat/ir.cpp
   src/beat/emit.cpp
   src/encode/table.cpp
+  src/cli/args.cpp
+  src/cli/commands.cpp
 )
 target_include_directories(wav2beat_core PUBLIC src)
 target_link_libraries(wav2beat_core PRIVATE w2b_dr_libs)
@@ -56,6 +58,7 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_ir.cpp
     tests/test_emit.cpp
     tests/test_table.cpp
+    tests/test_cli.cpp
   )
   target_include_directories(wav2beat_tests PRIVATE tests)
   target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
