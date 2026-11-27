@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.20)
+project(wav2beat VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(WAV2BEAT_BUILD_TESTS "テストをビルドする" ON)
+
+if(MSVC)
+  # ソースは UTF-8（BOM なし）．日本語コメントを CP932 として読ませない．
+  add_compile_options(/utf-8)
+endif()
+
+# 自前コード用の警告設定（警告はエラー扱い）．third_party の実装には付けない．
+function(w2b_set_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /WX /permissive-)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  endif()
+endfunction()
+
+# dr_libs の実装 TU．ファイル入出力は自前で行うので stdio 版 API は外す．
+add_library(w2b_dr_libs STATIC src/audio/dr_libs_impl.cpp)
+target_include_directories(w2b_dr_libs SYSTEM PUBLIC third_party/dr_libs)
+target_compile_definitions(w2b_dr_libs PUBLIC DR_WAV_NO_STDIO DR_FLAC_NO_STDIO DR_MP3_NO_STDIO)
+
+add_executable(wav2beat src/main.cpp)
+w2b_set_warnings(wav2beat)
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT wav2beat)
+
+if(WAV2BEAT_BUILD_TESTS)
+  enable_testing()
+  add_executable(wav2beat_tests
+    tests/test_main.cpp
+    tests/test_smoke.cpp
+  )
+  target_include_directories(wav2beat_tests PRIVATE src tests)
+  target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
+  target_link_libraries(wav2beat_tests PRIVATE w2b_dr_libs)
+  w2b_set_warnings(wav2beat_tests)
+  add_test(NAME wav2beat_tests COMMAND wav2beat_tests)
+endif()
