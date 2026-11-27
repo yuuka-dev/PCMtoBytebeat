@@ -29,6 +29,7 @@ target_compile_definitions(w2b_dr_libs PUBLIC DR_WAV_NO_STDIO DR_FLAC_NO_STDIO D
 # 本体のロジック．exe とテストの両方がリンクする．
 add_library(wav2beat_core STATIC
   src/audio/decode.cpp
+  src/audio/resample.cpp
 )
 target_include_directories(wav2beat_core PUBLIC src)
 target_link_libraries(wav2beat_core PRIVATE w2b_dr_libs)
@@ -46,6 +47,7 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/fixtures.cpp
     tests/test_smoke.cpp
     tests/test_decode.cpp
+    tests/test_resample.cpp
   )
   target_include_directories(wav2beat_tests PRIVATE tests)
   target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
