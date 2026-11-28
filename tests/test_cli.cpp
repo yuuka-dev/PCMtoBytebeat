@@ -177,9 +177,10 @@ TEST_CASE("C1: 引数の既定値と各オプション") {
 }
 
 TEST_CASE("C2: 不正な引数は 1 行の UsageError になる") {
+    // 引数なしと，サブコマンドでない引数 1 つは，メニューを開く指定になった（test_menu の N1）．
     const std::vector<std::vector<std::string>> cases = {
-        {},
-        {"frobnicate"},
+        {"--frobnicate"},
+        {"frobnicate", "a.wav"},
         {"info"},
         {"info", "a.wav", "b.wav"},
         {"encode", "in.wav"},

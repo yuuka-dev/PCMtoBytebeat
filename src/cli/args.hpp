@@ -44,7 +44,28 @@ struct RenderOptions {
     double ref_start = 0.0;                    // 元音源の切り出し開始（秒）．encode --start と同じ値
 };
 
-using Command = std::variant<HelpOptions, InfoOptions, EncodeOptions, RenderOptions>;
+struct DistillOptions {
+    std::filesystem::path input;
+    std::filesystem::path output;    // to_stdout が true のときは使わない
+    bool to_stdout = false;          // `-o -`
+    std::uint32_t rate = 8000;       // 出力サンプルレート（Hz）．4000〜48000
+    Dialect dialect = Dialect::Js;
+    double start = 0.0;              // 切り出し開始（秒）
+    std::optional<double> duration;  // 切り出す長さ（秒）．未指定なら最後まで
+    std::optional<double> bpm;       // テンポ．未指定なら推定する
+    bool loop = false;               // 式を最後まで行ったら先頭に戻す
+    bool detect_loop = false;        // 楽譜の繰り返しを探し，見つかったら 1 周分だけを式にする
+    int tolerance = 0;               // パターンをまとめるときの許容誤差（0〜8）
+};
+
+// CUI メニューを開く．
+struct MenuOptions {
+    std::optional<std::string> input;  // 入力ファイルの欄に最初から入れておくパス（UTF-8）
+    bool implicit = false;             // `menu` と書かずに開いた（引数なし，またはファイル 1 つだけ）
+};
+
+using Command =
+    std::variant<HelpOptions, InfoOptions, EncodeOptions, RenderOptions, DistillOptions, MenuOptions>;
 
 // 引数の誤り．メッセージは 1 行．
 class UsageError : public std::runtime_error {
@@ -53,6 +74,7 @@ public:
 };
 
 // args は argv[0] を除いた引数（UTF-8）．誤りがあれば UsageError．
+//   引数なし，`menu [file]`，サブコマンドでない引数 1 つ（ファイルとみなす）は MenuOptions になる．
 Command parse_args(std::span<const std::string> args);
 
 // 使い方の説明（複数行）．

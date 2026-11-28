@@ -7,7 +7,7 @@
 - 「任意の音源を短い数式にする」ことは一般には不可能（最短の式を求める問題は計算不能で、ほとんどの音源には短い式が存在しない）。
 - このツールが作るのは次のどちらか。混同しないこと。
   - **忠実だが長い式**：PCM を文字列リテラルに詰めて `t` で引く（table 方式）
-  - **短いが近似の式**：音程列や探索で「それっぽく」再現する（notes / evolve 方式）
+  - **短いが近似の式**：音程列や探索で「それっぽく」再現する（distill / evolve 方式）
 - 出力ターゲットは Dollchan 系プレイヤーの **Bytebeat モード**（出力 0〜255、範囲外はラップ、既定 8000 Hz）。Floatbeat / Funcbeat は対象外（やるなら別フェーズとして提案する）。
 
 ## フェーズ（上から順に。先のフェーズを勝手に先取りしない）
@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | `encode --mode table` | デコード → モノラル化 → リサンプル → 量子化 → 文字列埋め込み式を出力 | 完了（2026-11-28。6bit / 8bit とも実プレイヤーで再生確認済み）。決定事項は `docs/plan-phase1.md` |
 | 2 | `render` | 式テキストをパースして WAV に書き戻す。元音源との SNR を表示 | 完了（2026-11-28）。決定事項は `docs/plan-phase2.md` |
-| 3 | `encode --mode notes` | ピッチ検出 → 音程テーブル → `t*table[t>>k]` 型の短い式 | 未着手 |
+| 3 | `distill` | 採譜（3 声 + ノイズ）→ パターン辞書 → 4ch シンセの式 | 完了（2026-11-28。実曲 2 本で動作確認）。決定事項は `docs/plan-phase3.md` |
 | 4 | `encode --mode evolve` | 式 IR に対する遺伝的プログラミング（実験。2秒以下のクリップ限定、収束は保証しない） | 未着手 |
 
 フェーズ完了時にこの表の「状態」を更新する。
@@ -32,7 +32,7 @@
   - テスト：doctest
   - 導入時に各リポジトリの現行ライセンスを確認し、`third_party/README.md` に取得元 URL・コミットハッシュ・ライセンス名を記録する。
 - リサンプラは自前実装（Kaiser 窓の windowed-sinc、ダウンサンプル時はアンチエイリアス LPF 込み）。外部ライブラリを足したくなったら、足す前に提案する。
-- Phase 3 以降で FFT が必要になったら、その時点で候補とライセンスを提示して相談する。
+- FFT は自前実装（`audio/fft`、基数 2）。決定は `docs/plan-phase3.md` の D3。
 
 ## ディレクトリ構成
 
@@ -41,7 +41,8 @@ CMakeLists.txt
 src/
   main.cpp              エントリポイント（引数の受け取りとサブコマンド分岐のみ）
   cli/args.*            引数解析（テストできるよう main.cpp から分離）
-  cli/commands.*        info / encode / render の実体。各モジュールをつなぐだけ
+  cli/menu.*            CUI メニュー。フォーム → 引数の列 → parse_args → run_*（決定事項は `docs/plan-menu.md`）
+  cli/commands.*        info / encode / render / distill の実体。各モジュールをつなぐだけ
   audio/decode.*        dr_libs ラッパ。出力は float モノラル + サンプルレート
   audio/resample.*      windowed-sinc リサンプラ
   audio/normalize.*     量子化前のピーク正規化（`--normalize`）
@@ -53,6 +54,17 @@ src/
   beat/parse.*          式テキスト → IR（emit が出す文法の範囲）
   encode/table.*        Phase 1
   render/render.*       Phase 2。IR を評価して出力バイト列にする
+  audio/fft.*           基数 2 の FFT、ハン窓をかけた振幅スペクトル
+  tui/list_view.*       メニューの画面の部品（項目の一覧と編集。端末に触らない純粋なロジック）
+  tui/terminal.*        端末のキー入力と描画（Windows はコンソール API、ほかは termios。自動テスト対象外）
+  tui/text.*, key.hpp   UTF-8 の表示幅など、キーの型
+  distill/score.*       Phase 3。楽譜の型、音程テーブル、参照シンセ
+  distill/pattern.*     8 ステップ単位のパターン辞書
+  distill/synth.*       楽譜 → IR。IR と参照シンセの照合
+  distill/tempo.*       テンポとステップの位置の推定
+  distill/transcribe.*  音声 → 楽譜（spectrum.* はステップごとのスペクトル）
+  distill/chroma.*      クロマ一致率
+  distill/loop.*        楽譜の繰り返し周期の検出
 third_party/
 tests/                  doctest。フィクスチャ音声はコードで生成する
 docs/                   設計メモ・TODO（自由に作成してよい）
@@ -85,11 +97,15 @@ wav2beat info   <input>
 wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
                 [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf] [--normalize]
 wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration 秒] [--ref <元音源>] [--ref-start 秒]
+wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start 秒] [--duration 秒]
+                [--bpm テンポ] [--loop] [--detect-loop] [--tolerance 0..8]
 ```
+- 引数なし、`wav2beat <file>`、`wav2beat menu [file]` は CUI メニューを開く（標準入出力が端末のときだけ。そうでなければ引数エラー）。
 - 式は `-o` のファイルへ（`-o -` で stdout）。それ以外の情報（モード、サンプルレート、式のバイト数、秒数）は stderr へ。
 - 式が 1 MB を超えたら stderr に警告を出す（プレイヤーの URL 共有が壊れる可能性。上限値は未検証なので断定しない）。
 - 目安：8000 Hz・6bit で約 8 KB/秒。
 - `render` は 8bit の WAV を `-o` に書き、情報（サンプル数、SNR）は stderr に出す。長さは `--duration`、式の先頭の `t<N?…`、`--ref` の長さの順で決める。評価は方言によらず JS 意味論。
+- `distill` は式を `-o` に、レポート（テンポ、ステップ数、式のバイト数、クロマ一致率、処理時間）を stderr に出す。出す前に「IR を全 `t` で評価した結果 == 楽譜を参照シンセで鳴らした結果」を照合する。
 - 失敗時は非 0 で終了し、原因を 1 行で stderr に出す。
 
 ## テスト方針

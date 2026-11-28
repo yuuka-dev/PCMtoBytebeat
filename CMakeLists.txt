@@ -33,14 +33,27 @@ add_library(wav2beat_core STATIC
   src/audio/quantize.cpp
   src/audio/normalize.cpp
   src/audio/compare.cpp
+  src/audio/fft.cpp
   src/audio/wav_write.cpp
+  src/distill/chroma.cpp
+  src/distill/loop.cpp
+  src/distill/pattern.cpp
+  src/distill/score.cpp
+  src/distill/spectrum.cpp
+  src/distill/synth.cpp
+  src/distill/tempo.cpp
+  src/distill/transcribe.cpp
   src/beat/ir.cpp
   src/beat/emit.cpp
   src/beat/parse.cpp
   src/encode/table.cpp
   src/render/render.cpp
+  src/tui/list_view.cpp
+  src/tui/terminal.cpp
+  src/tui/text.cpp
   src/cli/args.cpp
   src/cli/commands.cpp
+  src/cli/menu.cpp
 )
 target_include_directories(wav2beat_core PUBLIC src)
 target_link_libraries(wav2beat_core PRIVATE w2b_dr_libs)
@@ -56,18 +69,29 @@ if(WAV2BEAT_BUILD_TESTS)
   add_executable(wav2beat_tests
     tests/test_main.cpp
     tests/fixtures.cpp
+    tests/distill_fixtures.cpp
     tests/test_smoke.cpp
     tests/test_decode.cpp
     tests/test_resample.cpp
     tests/test_quantize.cpp
     tests/test_normalize.cpp
     tests/test_compare.cpp
+    tests/test_fft.cpp
+    tests/test_distill_chroma.cpp
+    tests/test_distill_cli.cpp
+    tests/test_distill_pattern.cpp
+    tests/test_distill_score.cpp
+    tests/test_distill_synth.cpp
+    tests/test_distill_tempo.cpp
+    tests/test_distill_transcribe.cpp
     tests/test_ir.cpp
     tests/test_emit.cpp
     tests/test_parse.cpp
     tests/test_table.cpp
     tests/test_render.cpp
     tests/test_cli.cpp
+    tests/test_menu.cpp
+    tests/test_tui.cpp
   )
   target_include_directories(wav2beat_tests PRIVATE tests)
   target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
