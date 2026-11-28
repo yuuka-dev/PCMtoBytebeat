@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "distill/score.hpp"
 
@@ -19,5 +20,10 @@ w2b::distill::Song fixture_song(std::uint32_t tick, std::uint32_t rate = 8000);
 
 // 乱数の楽譜（シード固定）．全音程・全音量が出る．休符の音程は 0 にそろえてある．
 w2b::distill::Song random_song(std::size_t steps, std::uint32_t tick, std::uint32_t seed);
+
+// 楽譜を，折り返し雑音のない音で鳴らす（帯域を制限した矩形波・三角波と白色雑音）．
+// 音程と音量の比は参照シンセと同じ．採譜のテストの入力に使う
+// （参照シンセの矩形波は 8000 Hz では折り返し雑音が多く，実際の録音とは性質が違う）．
+std::vector<float> render_clean(const w2b::distill::Song& song);
 
 }  // namespace dfx
