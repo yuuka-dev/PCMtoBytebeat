@@ -782,3 +782,26 @@ TEST_CASE("RC9: render の情報は stderr にだけ出す") {
         CHECK(w2b::decode_file(o.output).sample_rate == 16000);
     }
 }
+
+TEST_CASE("RC10: 参照をアップサンプルする場合も，書き出す長さぶんを比べる") {
+    fx::TempDir dir;
+    const auto tone = make_test_tone(dir, 4000);  // 4000 Hz・1 秒．96000 Hz にすると 24 倍
+    EncodeOptions e;
+    e.input = tone;
+    e.output = dir.path() / "up.beat.txt";
+    e.rate = 96000;
+    REQUIRE(encode(e).code == 0);
+    RenderOptions o;
+    o.input = e.output;
+    o.output = dir.path() / "back.wav";
+    o.rate = 96000;
+    o.ref = tone;
+    o.duration = 0.0101;  // 970 サンプル（24 の倍数でない）
+
+    const Result r = render(o);
+
+    REQUIRE(r.code == 0);
+    CHECK(wav_data(o.output).size() == 970);
+    CHECK(contains(r.err, "compared 970 samples"));
+    CHECK_FALSE(contains(r.err, "shorter"));
+}

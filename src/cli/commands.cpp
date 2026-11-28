@@ -236,11 +236,14 @@ int run_render(const RenderOptions& options, std::ostream&, std::ostream& err) {
         std::optional<Comparison> comparison;
         std::size_t overlap = 0;  // 参照と式の出力が重なるサンプル数
         if (ref_audio) {
-            const double source_per_output = static_cast<double>(ref_audio->sample_rate) / options.rate;
-            const double source_wanted = std::floor(static_cast<double>(count) * source_per_output);
-            const std::size_t source_count =
-                (source_wanted < static_cast<double>(ref_range.size())) ? static_cast<std::size_t>(source_wanted)
-                                                                        : ref_range.size();
+            // 切り上げる：リサンプル後の長さが count を下回らない最小限の長さ
+            // （切り捨てだと，アップサンプルのときに参照が count より短くなる）．
+            // count は 2^31 未満，レートは 32bit なので，積は 64bit に収まる．
+            const std::uint64_t source_wanted =
+                (count * ref_audio->sample_rate + options.rate - 1) / options.rate;
+            const std::size_t source_count = (source_wanted < ref_range.size())
+                                                 ? static_cast<std::size_t>(source_wanted)
+                                                 : ref_range.size();
             const std::vector<float> reference =
                 resample(ref_range.first(source_count), ref_audio->sample_rate, options.rate);
             std::vector<float> rendered(bytes.size());
