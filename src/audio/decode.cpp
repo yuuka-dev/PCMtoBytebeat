@@ -108,6 +108,11 @@ DecodedAudio decode_file(const std::filesystem::path& path) {
             drflac_open_memory_and_read_pcm_frames_f32(data.data(), data.size(), &channels, &sample_rate, &frames,
                                                        nullptr),
             [](float* p) { drflac_free(p, nullptr); });
+        if (pcm == nullptr && has_magic(data, "OggS")) {
+            // OggS は汎用コンテナの先頭．中身が FLAC でなければ（Vorbis / Opus など）読めない．
+            throw std::runtime_error("unsupported Ogg stream (only Ogg FLAC is supported, not Vorbis or Opus): " +
+                                     name);
+        }
         return mixdown(pcm.get(), frames, channels, sample_rate, SourceFormat::Flac, name);
     }
 

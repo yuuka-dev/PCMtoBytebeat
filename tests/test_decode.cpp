@@ -133,6 +133,19 @@ TEST_CASE("D6: 読めない入力は runtime_error になる") {
         fx::write_bytes(dir.path() / "broken.wav", head);
         CHECK_THROWS_AS(decode_file(dir.path() / "broken.wav"), std::runtime_error);
     }
+    SUBCASE("FLAC ではない Ogg（Vorbis / Opus など）は Ogg が原因だと伝える") {
+        std::vector<std::uint8_t> ogg = {'O', 'g', 'g', 'S'};
+        ogg.resize(200, 0x00);
+        fx::write_bytes(dir.path() / "song.ogg", ogg);
+        std::string message;
+        try {
+            decode_file(dir.path() / "song.ogg");
+        } catch (const std::runtime_error& e) {
+            message = e.what();
+        }
+        CHECK(message.find("Ogg") != std::string::npos);
+        CHECK(message.find("song.ogg") != std::string::npos);
+    }
 }
 
 TEST_CASE("D7: 日本語を含むパスを読める") {

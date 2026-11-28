@@ -81,6 +81,10 @@ int run_info(const InfoOptions& options, std::ostream& out, std::ostream& err) {
             << "channels: " << audio.channels << "\n"
             << "frames: " << audio.frames << "\n"
             << "duration: " << seconds_text(seconds) << " s\n";
+        out.flush();
+        if (!out) {
+            throw std::runtime_error("cannot write to stdout");
+        }
         return 0;
     } catch (const std::exception& e) {
         err << "error: " << e.what() << "\n";

@@ -20,7 +20,8 @@ int run(const std::vector<std::string>& args) {
         const w2b::Command command = w2b::parse_args(args);
         if (std::holds_alternative<w2b::HelpOptions>(command)) {
             std::cout << w2b::usage_text();
-            return 0;
+            std::cout.flush();
+            return std::cout ? 0 : 1;
         }
         if (const auto* info = std::get_if<w2b::InfoOptions>(&command)) {
             return w2b::run_info(*info, std::cout, std::cerr);

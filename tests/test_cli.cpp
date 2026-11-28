@@ -275,6 +275,15 @@ TEST_CASE("C7: info は形式・レート・チャンネル数・長さを stdou
         CHECK(contains(out.str(), "duration: 0.021 s"));
         CHECK(err.str().empty());
     }
+    SUBCASE("stdout に書けなければ成功扱いにしない") {
+        std::ostringstream out;
+        out.setstate(std::ios::badbit);
+        std::ostringstream err;
+        const int code = run_info(InfoOptions{path}, out, err);
+        CHECK(code == 1);
+        CHECK(err.str().rfind("error:", 0) == 0);
+        CHECK(line_count(err.str()) == 1);
+    }
     SUBCASE("読めないファイルは 1 行のエラー") {
         std::ostringstream out;
         std::ostringstream err;
