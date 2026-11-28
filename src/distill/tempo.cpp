@@ -187,6 +187,11 @@ Tempo estimate_tempo(std::span<const float> audio, std::uint32_t rate, std::opti
     const double period = tempo.grid.tick / onsets.hop;
     const double phase = best_phase(onsets.strength, period, 128).phase;
     tempo.grid.offset = std::fmod(onsets.first + phase * onsets.hop, tempo.grid.tick);
+    // 入力の先頭にいちばん近い境目を最初のステップにする．
+    // 0 以上にそろえると，先頭から始まる曲で境目が「tick の少し手前」と出たときに，最初の 1 ステップを丸ごと捨ててしまう．
+    if (tempo.grid.offset >= tempo.grid.tick / 2.0) {
+        tempo.grid.offset -= tempo.grid.tick;
+    }
     return tempo;
 }
 

@@ -56,7 +56,7 @@ double cosine(const Chroma& a, const Chroma& b) {
 ChromaMatch chroma_match(std::span<const float> source, const Grid& grid, const Song& song, bool loop) {
     const std::size_t song_steps = step_count(song);
     ChromaMatch result;
-    if (!(grid.tick >= 1.0) || !(grid.offset >= 0.0)) {
+    if (!(grid.tick >= 1.0) || !(grid.offset > -grid.tick)) {
         return result;
     }
     const double available = static_cast<double>(source.size()) - grid.offset;

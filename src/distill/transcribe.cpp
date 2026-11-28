@@ -287,7 +287,8 @@ Song transcribe(std::span<const float> audio, std::uint32_t rate, const Grid& gr
     if (rate < kMinRate || rate > kMaxRate) {
         throw std::runtime_error("the sample rate must be between 4000 and 48000 Hz");
     }
-    if (!(grid.tick >= 16.0) || !std::isfinite(grid.tick) || !(grid.offset >= 0.0) || !std::isfinite(grid.offset)) {
+    if (!(grid.tick >= 16.0) || !std::isfinite(grid.tick) || !(grid.offset > -grid.tick) ||
+        !std::isfinite(grid.offset)) {
         throw std::runtime_error("the step grid is invalid (a step must be at least 16 samples long)");
     }
     const double available = static_cast<double>(audio.size()) - grid.offset;

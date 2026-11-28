@@ -294,7 +294,7 @@ TEST_CASE("TR6: 無音は全休符，ステップ 1 つ分に満たない入力�
     CHECK_THROWS_AS(transcribe(tiny, 8000, kGrid), std::runtime_error);
     CHECK_THROWS_AS(transcribe(silence, 8000, Grid{0.0, 0.0}), std::runtime_error);
     CHECK_THROWS_AS(transcribe(silence, 8000, Grid{std::nan(""), 0.0}), std::runtime_error);
-    CHECK_THROWS_AS(transcribe(silence, 8000, Grid{1000.0, -1.0}), std::runtime_error);
+    CHECK_THROWS_AS(transcribe(silence, 8000, Grid{1000.0, -1000.0}), std::runtime_error);
     CHECK_THROWS_AS(transcribe(silence, 100, kGrid), std::runtime_error);
 }
 
@@ -314,6 +314,11 @@ TEST_CASE("TR7: 格子の位置（offset）と小数の tick に合わせて区�
     const Accuracy a = accuracy(base, got);
     CHECK(a.upper == 1.0);
     CHECK(a.bass == 1.0);
+
+    // offset が少し負（最初のステップが入力の少し手前から始まる）でも採譜できる．
+    const Song early = transcribe(audio, 8000, Grid{1000.0, -40.0});
+    REQUIRE(early.noise.size() == 64);
+    CHECK(accuracy(base, early).upper >= 0.95);
 
     // tick が小数でも，楽譜の tick は整数に丸める．
     const Song fractional = transcribe(audio, 8000, Grid{999.6, 0.0});

@@ -74,6 +74,7 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_compare.cpp
     tests/test_fft.cpp
     tests/test_distill_chroma.cpp
+    tests/test_distill_cli.cpp
     tests/test_distill_pattern.cpp
     tests/test_distill_score.cpp
     tests/test_distill_synth.cpp

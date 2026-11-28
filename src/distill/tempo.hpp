@@ -17,7 +17,7 @@ inline constexpr double kMaxBpm = 180.0;
 // ステップの格子．サンプル単位（小数）．ステップ k は offset + k·tick から始まる．
 struct Grid {
     double tick = 0.0;    // 1 ステップのサンプル数
-    double offset = 0.0;  // 最初のステップの位置（0 以上 tick 未満）
+    double offset = 0.0;  // 最初のステップの位置（-tick/2 以上 tick/2 未満．負なら入力の少し手前から始まる）
 };
 
 struct Tempo {

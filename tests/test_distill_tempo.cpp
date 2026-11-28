@@ -55,8 +55,8 @@ TEST_CASE("TP1: 拍のはっきりした信号からテンポと位置を推定�
         CHECK(tempo.estimated);
         CHECK(tempo.bpm == doctest::Approx(bpm).epsilon(0.05 / bpm));
         CHECK(tempo.grid.tick == doctest::Approx(8000.0 * 60.0 / (tempo.bpm * 4.0)));
-        CHECK(tempo.grid.offset >= 0.0);
-        CHECK(tempo.grid.offset < tempo.grid.tick);
+        CHECK(tempo.grid.offset >= -tempo.grid.tick / 2.0);
+        CHECK(tempo.grid.offset < tempo.grid.tick / 2.0);
         // 音の立ち上がり（300 サンプル目 + 拍の整数倍）がステップの境目に来る．
         CAPTURE(tempo.grid.offset);
         CAPTURE(tempo.grid.tick);
@@ -86,6 +86,15 @@ TEST_CASE("TP2: ほかのサンプルレートでも位置が合う") {
     CAPTURE(tempo.grid.offset);
     CAPTURE(tempo.grid.tick);
     CHECK(offset_error(tempo.grid, 2000.0) < 220.0);  // 10 ms
+}
+
+TEST_CASE("TP2: 先頭から始まる曲では，最初のステップは入力の先頭（の近く）になる") {
+    // 境目が「tick の少し手前」と推定されても，最初の 1 ステップを捨てない．
+    const auto audio = beat_track(120.0, 0.0, 20.0);
+
+    const Tempo tempo = estimate_tempo(audio, 8000, 120.0);
+
+    CHECK(std::abs(tempo.grid.offset) < 80.0);
 }
 
 TEST_CASE("TP3: 無音・短すぎる入力・不正なテンポは例外") {
