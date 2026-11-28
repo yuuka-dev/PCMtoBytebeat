@@ -31,6 +31,7 @@ add_library(wav2beat_core STATIC
   src/audio/decode.cpp
   src/audio/resample.cpp
   src/audio/quantize.cpp
+  src/audio/normalize.cpp
   src/beat/ir.cpp
   src/beat/emit.cpp
   src/encode/table.cpp
@@ -55,6 +56,7 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_decode.cpp
     tests/test_resample.cpp
     tests/test_quantize.cpp
+    tests/test_normalize.cpp
     tests/test_ir.cpp
     tests/test_emit.cpp
     tests/test_table.cpp

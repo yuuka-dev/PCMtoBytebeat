@@ -44,6 +44,7 @@ src/
   cli/commands.*        info / encode の実体。各モジュールをつなぐだけ
   audio/decode.*        dr_libs ラッパ。出力は float モノラル + サンプルレート
   audio/resample.*      windowed-sinc リサンプラ
+  audio/normalize.*     量子化前のピーク正規化（`--normalize`）
   audio/quantize.*      ビット深度削減、ディザ
   beat/ir.*             式の中間表現（AST）と評価器
   beat/emit.*           IR → 式テキスト（js / c 方言）
@@ -78,7 +79,7 @@ docs/                   設計メモ・TODO（自由に作成してよい）
 ```
 wav2beat info   <input>
 wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
-                [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf]
+                [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf] [--normalize]
 ```
 - 式は `-o` のファイルへ（`-o -` で stdout）。それ以外の情報（モード、サンプルレート、式のバイト数、秒数）は stderr へ。
 - 式が 1 MB を超えたら stderr に警告を出す（プレイヤーの URL 共有が壊れる可能性。上限値は未検証なので断定しない）。

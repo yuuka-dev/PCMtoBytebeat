@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "audio/decode.hpp"
+#include "audio/normalize.hpp"
 #include "audio/resample.hpp"
 #include "encode/table.hpp"
 
@@ -96,7 +97,9 @@ int run_encode(const EncodeOptions& options, std::ostream& out, std::ostream& er
     try {
         const DecodedAudio audio = decode_file(options.input);
         const std::span<const float> range = select_range(audio, options);
-        const std::vector<float> resampled = resample(range, audio.sample_rate, options.rate);
+        std::vector<float> resampled = resample(range, audio.sample_rate, options.rate);
+        // 正規化はリサンプルの後に行う（リサンプルでピークが変わるため）．
+        const double gain = options.normalize ? normalize_peak(resampled) : 1.0;
         const std::vector<std::uint8_t> codes = quantize(resampled, options.bits, options.dither);
         const ir::Program program = build_table_program(codes, options.bits, options.loop);
 
@@ -118,6 +121,11 @@ int run_encode(const EncodeOptions& options, std::ostream& out, std::ostream& er
             << "expression: " << expr.size() << " bytes\n"
             << "verify: ok (IR output matches the quantized PCM for every t)\n"
             << "note: behavior for t >= 2^31 is not guaranteed\n";
+        if (options.normalize) {
+            std::ostringstream db;
+            db << std::showpos << std::fixed << std::setprecision(1) << 20.0 * std::log10(gain);
+            err << "normalize: on, gain: " << db.str() << " dB\n";
+        }
         if (options.rate != 8000) {
             err << "note: set the player's sample rate to " << options.rate << " Hz\n";
         }

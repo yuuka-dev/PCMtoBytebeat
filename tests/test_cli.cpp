@@ -102,11 +102,12 @@ TEST_CASE("C1: 引数の既定値と各オプション") {
         CHECK(o.start == 0.0);
         CHECK_FALSE(o.duration.has_value());
         CHECK_FALSE(o.loop);
+        CHECK_FALSE(o.normalize);
     }
     SUBCASE("全オプション（入力はオプションの後ろでもよい）") {
         const Command cmd = parse({"encode", "-o", "-", "--mode", "table", "--rate", "11025", "--bits", "8",
                                    "--dialect", "c", "--start", "1.5", "--duration", "2", "--loop", "--dither",
-                                   "tpdf", "in.flac"});
+                                   "tpdf", "--normalize", "in.flac"});
         REQUIRE(std::holds_alternative<EncodeOptions>(cmd));
         const auto& o = std::get<EncodeOptions>(cmd);
         CHECK(o.input == std::filesystem::path("in.flac"));
@@ -118,6 +119,7 @@ TEST_CASE("C1: 引数の既定値と各オプション") {
         CHECK(o.start == 1.5);
         CHECK(o.duration == std::optional<double>(2.0));
         CHECK(o.loop);
+        CHECK(o.normalize);
     }
     SUBCASE("info と help") {
         const Command info = parse({"info", "a.mp3"});
@@ -338,6 +340,33 @@ TEST_CASE("C9: 8000 Hz 以外ではプレイヤー側の設定を促す") {
     CHECK(contains(r.err, "sample rate: 11025 Hz"));
     CHECK(contains(r.err, "samples: 11025"));
     CHECK(contains(r.err, "set the player's sample rate to 11025 Hz"));
+}
+
+TEST_CASE("C11: --normalize は小さい音を量子化の全段に広げる") {
+    fx::TempDir dir;
+    const auto path = dir.path() / "quiet.wav";
+    // 振幅 0.25 の 1 kHz サイン（8000 Hz なのでリサンプルなし）．16bit で 0.25 はちょうど 8192 / 32768．
+    fx::write_wav_pcm16(path, fx::to_pcm16(fx::sine(1000.0, 0.25, 8000, 8000)), 8000, 1);
+    EncodeOptions o;
+    o.input = path;
+    o.to_stdout = true;
+
+    SUBCASE("指定なし：最大のコードは 40（'K'）までしか使わない") {
+        const Result r = encode(o);
+        REQUIRE(r.code == 0);
+        CHECK_FALSE(contains(r.out, "b"));
+        CHECK(contains(r.out, "K"));
+        CHECK_FALSE(contains(r.err, "normalize"));
+    }
+    SUBCASE("指定あり：両端のコード（63 = 'b'，1 = '$'）まで使い，倍率を表示する") {
+        o.normalize = true;
+        const Result r = encode(o);
+        REQUIRE(r.code == 0);
+        CHECK(contains(r.out, "b"));
+        CHECK(contains(r.out, "$"));
+        CHECK(contains(r.err, "normalize: on, gain: +12.0 dB"));
+        CHECK(contains(r.err, "verify: ok"));
+    }
 }
 
 TEST_CASE("C10: c 方言・8bit・ループ・ディザの指定が式と表示に反映される") {
