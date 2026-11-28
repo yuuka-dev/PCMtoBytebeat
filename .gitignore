@@ -13,6 +13,7 @@ out/
 
 # Claude Code
 .claude/
+.superpowers/
 
 # IDE
 .vs/

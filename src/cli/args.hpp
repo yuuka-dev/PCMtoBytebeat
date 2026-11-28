@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// コマンドライン引数の解析．
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <variant>
+
+#include "audio/quantize.hpp"
+#include "beat/emit.hpp"
+
+namespace w2b {
+
+struct HelpOptions {};
+
+struct InfoOptions {
+    std::filesystem::path input;
+};
+
+struct EncodeOptions {
+    std::filesystem::path input;
+    std::filesystem::path output;    // to_stdout が true のときは使わない
+    bool to_stdout = false;          // `-o -`
+    std::uint32_t rate = 8000;       // 出力サンプルレート（Hz）
+    int bits = 6;                    // 6 か 8
+    Dialect dialect = Dialect::Js;
+    Dither dither = Dither::None;
+    double start = 0.0;              // 切り出し開始（秒）
+    std::optional<double> duration;  // 切り出す長さ（秒）．未指定なら最後まで
+    bool loop = false;
+    bool normalize = false;          // 量子化の前にピークを 1.0 に合わせる
+};
+
+using Command = std::variant<HelpOptions, InfoOptions, EncodeOptions>;
+
+// 引数の誤り．メッセージは 1 行．
+class UsageError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// args は argv[0] を除いた引数（UTF-8）．誤りがあれば UsageError．
+Command parse_args(std::span<const std::string> args);
+
+// 使い方の説明（複数行）．
+std::string usage_text();
+
+}  // namespace w2b
