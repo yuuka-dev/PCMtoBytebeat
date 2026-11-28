@@ -9,7 +9,9 @@
 namespace w2b::distill {
 
 inline constexpr int kStepsPerBeat = 4;      // 1 拍 = 4 ステップ
-inline constexpr double kMinBpm = 70.0;      // 自動推定で探す範囲
+// 自動推定で探す範囲．ちょうど 1 オクターブにしてあるので，倍・半分のテンポはどちらか一方しか入らない．
+// 遅い曲は倍のテンポ（細かい格子）として扱うことになる（式は長くなるが，音は落とさない）．
+inline constexpr double kMinBpm = 90.0;
 inline constexpr double kMaxBpm = 180.0;
 
 // ステップの格子．サンプル単位（小数）．ステップ k は offset + k·tick から始まる．
@@ -26,7 +28,7 @@ struct Tempo {
 
 // 音の立ち上がり（オンセット）の強さから，テンポとステップの位置を求める．
 //   bpm が与えられていれば，テンポはその値を使い，位置だけを求める．
-//   無ければ kMinBpm〜kMaxBpm で推定する（倍・半分・1.5 倍のテンポを選ぶことがある）．
+//   無ければ kMinBpm〜kMaxBpm で推定する（1.5 倍などのテンポを選ぶことがある）．
 // 入力が 1 秒未満，無音，bpm が正でない場合は std::runtime_error（メッセージは 1 行）．
 Tempo estimate_tempo(std::span<const float> audio, std::uint32_t rate, std::optional<double> bpm);
 

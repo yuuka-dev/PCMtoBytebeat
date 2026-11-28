@@ -21,7 +21,8 @@ constexpr double kFundamentalRatio = 0.25;   // 基音が，いちばん強い�
 constexpr double kBassShare = 0.5;           // 低音：いちばん強い候補のこの割合以上で，いちばん低い音を取る
 constexpr double kReferencePercentile = 0.9; // 音量の基準：曲全体の強さの 90 パーセンタイル
 constexpr std::array<double, 3> kLevelSteps = {0.15, 0.4, 0.75};          // 基準に対する割合 → 音量 1 / 2 / 3
-constexpr std::array<double, 3> kNoiseSteps = {0.025, 0.05, 0.10};        // 同上（ノイズ）
+constexpr std::array<double, 3> kNoiseSteps = {0.3, 0.5, 0.75};           // ノイズ：大きい立ち上がりに対する割合
+constexpr double kNoiseFloor = 0.004;        // ノイズの基準の下限（曲全体のエネルギーの基準に対する割合）
 constexpr std::size_t kNoiseMedianSpan = 8;  // ノイズ：前後 8 ステップの中央値を「地の雑音」とみなす
 
 // f の ±tolerance（少なくとも ±1 ビン）の範囲のビン番号．スペクトルの外なら空（first > last）．
@@ -356,7 +357,12 @@ Song transcribe(std::span<const float> audio, std::uint32_t rate, const Grid& gr
     }
 
     // ---- ノイズ：高域の雑音が「直前」と「前後の中央値」の両方を超えて増えたステップ ----
+    // 音量は，曲の中の大きい立ち上がり（95 パーセンタイル，または最大の 1/4）に対する割合で決める．
+    // 8000 Hz では打楽器の高域がほとんど残らず，曲全体のエネルギーに対する割合では小さすぎて拾えないため．
+    // ただし基準には下限を置く（打楽器の無い曲で，わずかな揺れを音にしないため）．
     if (total_reference > 0.0) {
+        std::vector<double> rises(steps, 0.0);
+        double largest = 0.0;
         for (std::size_t s = 0; s < steps; ++s) {
             const std::size_t begin = (s >= kNoiseMedianSpan) ? s - kNoiseMedianSpan : 0;
             const std::size_t end = std::min(steps, s + kNoiseMedianSpan + 1);
@@ -367,8 +373,13 @@ Song transcribe(std::span<const float> audio, std::uint32_t rate, const Grid& gr
             }
             const double floor_level = percentile(std::move(around), 0.5);
             const double previous = (s > 0) ? frames[s - 1].noise_energy : 0.0;
-            const double rise = frames[s].noise_energy - std::max(previous, floor_level);
-            song.noise[s] = quantize_level(rise / total_reference, kNoiseSteps);
+            rises[s] = std::max(0.0, frames[s].noise_energy - std::max(previous, floor_level));
+            largest = std::max(largest, rises[s]);
+        }
+        const double noise_reference =
+            std::max({percentile(rises, 0.95), 0.25 * largest, kNoiseFloor * total_reference});
+        for (std::size_t s = 0; s < steps; ++s) {
+            song.noise[s] = quantize_level(rises[s] / noise_reference, kNoiseSteps);
         }
     }
     return song;

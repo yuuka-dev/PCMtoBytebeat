@@ -129,9 +129,6 @@ double coarse_bpm(const Onsets& onsets, std::uint32_t rate) {
         for (const double multiple : {1.0, 2.0, 4.0}) {
             score += sample_at(correlation, multiple * period);
         }
-        // 候補が並んだときは 120 BPM に近いほうを選ぶ（ゆるい重み）．
-        const double octaves = std::log2(bpm / 120.0);
-        score *= std::exp(-0.5 * (octaves / 1.2) * (octaves / 1.2));
         if (score > best_score) {
             best_score = score;
             best_bpm = bpm;
