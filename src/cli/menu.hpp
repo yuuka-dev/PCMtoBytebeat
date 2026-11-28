@@ -27,7 +27,8 @@ std::vector<std::string> menu_form_args(MenuAction action, const tui::ListView& 
 //   render ：song.beat.txt → song.render.wav
 std::string menu_default_output(MenuAction action, const std::string& input);
 
-// 画面に出す「同じことをするコマンド」．空白を含む引数は `"` で囲む．
+// 画面に出す「同じことをするコマンド」．空白や `"` を含む引数は `"` で囲む（中の `"` は `\"`）．
+// シェルごとの細かい違い（`$` や `%` の展開など）までは面倒を見ない．
 std::string menu_command_line(const std::vector<std::string>& args);
 
 // フォームの内容に問題があれば，その説明（1 行）を返す．無ければ空．

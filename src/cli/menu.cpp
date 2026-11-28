@@ -356,8 +356,19 @@ std::string menu_default_output(MenuAction action, const std::string& input) {
 std::string menu_command_line(const std::vector<std::string>& args) {
     std::string line = "wav2beat";
     for (const std::string& arg : args) {
-        const bool quote = arg.empty() || arg.find(' ') != std::string::npos;
-        line += quote ? " \"" + arg + "\"" : " " + arg;
+        // 空，空白や引用符を含む引数は `"` で囲み，中の `"` は `\"` にする．
+        if (!arg.empty() && arg.find_first_of(" \t\r\n\"") == std::string::npos) {
+            line += " " + arg;
+            continue;
+        }
+        line += " \"";
+        for (const char c : arg) {
+            if (c == '"') {
+                line += '\\';
+            }
+            line += c;
+        }
+        line += '"';
     }
     return line;
 }

@@ -251,6 +251,20 @@ TEST_CASE("U4: 端末に書く文字列：画面を消して描き直し，選�
     CHECK(screen.find("\x1b[7m> item\x1b[0m\r\n") != std::string::npos);
 }
 
+TEST_CASE("U4: 画面に出す文字列の制御文字は「?」に置き換える（ファイル名などに紛れた端末の制御列を実行させない）") {
+    CHECK(printable("abc 日本語") == "abc 日本語");
+    CHECK(printable("a\x1b[2Jb") == "a?[2Jb");          // ESC
+    CHECK(printable("a\rb\nc\td") == "a?b?c?d");        // CR，LF，タブ
+    CHECK(printable(std::string("a\0b", 3)) == "a?b");   // NUL
+    CHECK(printable("a\x7f" "b") == "a?b");              // DEL
+    CHECK(printable("a\xC2\x9B" "2Jb") == "a?2Jb");      // C1 の CSI（U+009B）
+    CHECK(printable("\xC2\xA9") == "\xC2\xA9");          // U+00A9（©）はそのまま
+
+    // to_screen が出すエスケープは，自分で付けたものだけ．
+    const std::string screen = to_screen({Line{"name\x1b[2J.wav", true}});
+    CHECK(screen == "\x1b[H\x1b[J\x1b[7mname?[2J.wav\x1b[0m\r\n");
+}
+
 TEST_CASE("U5: 無い id，空の一覧は例外") {
     ListView view = sample_view();
     CHECK_THROWS_AS(view.value("nope"), std::out_of_range);

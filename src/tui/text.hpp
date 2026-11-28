@@ -17,6 +17,10 @@ void pop_last_character(std::string& utf8);
 // 表示幅が width になるまで右に空白を足す（すでに width 以上なら何もしない）．
 std::string pad_right(std::string_view utf8, std::size_t width);
 
+// 画面に出してよい形にする：制御文字（C0，DEL，C1）を `?` に置き換える．
+// ファイル名やエラーメッセージに紛れた ESC などを，端末の制御列として実行させないためのもの．
+std::string printable(std::string_view utf8);
+
 // 前後の空白と，全体を囲む `"` を取り除く（端末にファイルをドロップすると，空白を含むパスは `"` で囲まれる）．
 std::string trim_path(std::string_view text);
 

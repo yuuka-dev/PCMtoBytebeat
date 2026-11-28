@@ -239,6 +239,16 @@ TEST_CASE("N2: `-` で始まるファイル名はオプションと取り違え�
     CHECK_FALSE(w2b::menu_form_problem(MenuAction::Distill, distill).empty());
 }
 
+TEST_CASE("N2: 同じことをするコマンドの表示：空白や引用符を含む引数は囲む") {
+    CHECK(w2b::menu_command_line(Args{"info", "a.wav"}) == "wav2beat info a.wav");
+    CHECK(w2b::menu_command_line(Args{"info", "my song.wav"}) == "wav2beat info \"my song.wav\"");
+    CHECK(w2b::menu_command_line(Args{"info", ""}) == "wav2beat info \"\"");
+    CHECK(w2b::menu_command_line(Args{"info", "a\tb.wav"}) == "wav2beat info \"a\tb.wav\"");
+    // 引用符は `\"` にする．
+    CHECK(w2b::menu_command_line(Args{"info", "say \"hi\".wav"}) == "wav2beat info \"say \\\"hi\\\".wav\"");
+    CHECK(w2b::menu_command_line(Args{"info", "a\"b.wav"}) == "wav2beat info \"a\\\"b.wav\"");
+}
+
 TEST_CASE("N3: 出力ファイルの既定の名前") {
     CHECK(w2b::menu_default_output(MenuAction::Distill, "song.mp3") == "song.distill.beat.txt");
     CHECK(w2b::menu_default_output(MenuAction::Encode, "song.mp3") == "song.beat.txt");

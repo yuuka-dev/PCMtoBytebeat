@@ -296,11 +296,13 @@ private:
             return Key::of(Key::Kind::Eof);
         }
         // CSI：数字と `;` が続き，0x40〜0x7E の 1 文字で終わる．SS3（ESC O）は 1 文字．
+        // 並びが途中で止まったら（続きがすぐ来なければ），そこまでを読み捨てる．待ち続けると固まる．
+        const auto next_byte = [] { return has_input(50) ? read_byte() : -1; };
         std::string parameters;
-        int final_byte = read_byte();
-        while (final_byte >= 0 && (final_byte < 0x40 || final_byte > 0x7E)) {
+        int final_byte = next_byte();
+        while (final_byte >= 0 && (final_byte < 0x40 || final_byte > 0x7E) && parameters.size() < 16) {
             parameters += static_cast<char>(final_byte);
-            final_byte = read_byte();
+            final_byte = next_byte();
         }
         switch (final_byte) {
             case 'A':

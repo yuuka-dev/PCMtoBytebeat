@@ -245,10 +245,12 @@ std::vector<Line> ListView::lines() const {
 std::string to_screen(const std::vector<Line>& lines) {
     std::string out = "\x1b[H\x1b[J";  // カーソルを左上へ，そこから下を消す
     for (const Line& line : lines) {
+        // 行の中身（ファイル名や実行結果を含む）の制御文字は無害にする．エスケープはここで付けるものだけ．
+        const std::string text = printable(line.text);
         if (line.selected) {
-            out += "\x1b[7m" + line.text + "\x1b[0m";
+            out += "\x1b[7m" + text + "\x1b[0m";
         } else {
-            out += line.text;
+            out += text;
         }
         out += "\r\n";
     }
