@@ -132,9 +132,19 @@ Distilled build_synth_program(const Song& song, int tolerance, bool loop) {
     const NodePtr block = idiv(position, constant(tick * kPatternSteps));
     const NodePtr in_block = mod(step, constant(kPatternSteps));
 
-    // 辞書[(並び順[block] - 35) * 8 + step % 8] - 35
-    const auto lookup = [&](std::size_t dictionary, std::size_t order) {
-        const NodePtr pattern = sub(index(order, block), base);
+    // 辞書[パターン番号 * 8 + step % 8] - 35
+    //   パターン番号 = 並び順[block] - 35                                         （1 文字のとき）
+    //                = (並び順[block*2] - 35) * 92 + 並び順[block*2 + 1] - 35     （2 文字のとき）
+    const auto lookup = [&](std::size_t dictionary, std::size_t order, int id_chars) {
+        NodePtr pattern;
+        if (id_chars == 1) {
+            pattern = sub(index(order, block), base);
+        } else {
+            const NodePtr high_position = mul(block, constant(2));
+            const NodePtr high = sub(index(order, high_position), base);
+            const NodePtr low = sub(index(order, add(high_position, constant(1))), base);
+            pattern = add(mul(high, constant(static_cast<double>(kMaxPatterns))), low);
+        }
         return sub(index(dictionary, add(mul(pattern, constant(kPatternSteps)), in_block)), base);
     };
 
@@ -142,11 +152,13 @@ Distilled build_synth_program(const Song& song, int tolerance, bool loop) {
     // 先に t % 2^K を取るので 2^26 未満に収まり，JS でも C の int でも同じ値になる．
     const NodePtr reduced = mod(time, constant(static_cast<double>(std::uint64_t{1} << tuning.cycle_bits)));
     const auto phase = [&](std::size_t channel) {
-        const NodePtr note = lookup(kTableNoteDict + channel, kTableNoteOrder + channel);
+        const NodePtr note = lookup(kTableNoteDict + channel, kTableNoteOrder + channel, d.notes[channel].id_chars);
         const NodePtr increment = index(kTableTuning, mod(note, constant(12)));
         return shl(mul(reduced, increment), idiv(note, constant(12)));
     };
-    const auto level = [&](std::size_t channel) { return lookup(kTableLevelDict, kTableLevelOrder + channel); };
+    const auto level = [&](std::size_t channel) {
+        return lookup(kTableLevelDict, kTableLevelOrder + channel, d.levels.id_chars);
+    };
     // 0 / 1 のビットを -1 / +1 にする．
     const auto bipolar = [](NodePtr bit) { return sub(mul(std::move(bit), constant(2)), constant(1)); };
     const auto square = [&](std::size_t channel, int gain) {

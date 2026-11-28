@@ -41,8 +41,9 @@ std::optional<PatternSet> compress_once(std::span<const std::vector<std::uint8_t
     std::vector<Block> patterns;
     PatternSet set;
     set.tolerance = tolerance;
+    std::vector<std::vector<std::size_t>> ids;  // トラックごとの，ブロックのパターン番号
     for (const auto& track : tracks) {
-        std::string order;
+        std::vector<std::size_t> order;
         order.reserve(blocks);
         for (std::size_t b = 0; b < blocks; ++b) {
             const Block block = block_at(track, b);
@@ -66,9 +67,23 @@ std::optional<PatternSet> compress_once(std::span<const std::vector<std::uint8_t
                     set.changed += (block[k] != patterns[best][k]) ? 1 : 0;
                 }
             }
-            order += static_cast<char>(kValueBase + static_cast<int>(best));
+            order.push_back(best);
         }
-        set.orders.push_back(std::move(order));
+        ids.push_back(std::move(order));
+    }
+
+    // パターン番号を文字にする．92 以下なら 1 文字，超えたら 92 進 2 桁．
+    set.id_chars = (patterns.size() <= kMaxPatterns) ? 1 : 2;
+    for (const auto& order : ids) {
+        std::string text;
+        text.reserve(order.size() * static_cast<std::size_t>(set.id_chars));
+        for (const std::size_t id : order) {
+            if (set.id_chars == 2) {
+                text += static_cast<char>(kValueBase + static_cast<int>(id / kMaxPatterns));
+            }
+            text += static_cast<char>(kValueBase + static_cast<int>(id % kMaxPatterns));
+        }
+        set.orders.push_back(std::move(text));
     }
 
     set.patterns.reserve(patterns.size() * kBlock);
@@ -100,8 +115,8 @@ PatternSet compress_patterns(std::span<const std::vector<std::uint8_t>> tracks, 
     if (tolerance < 0 || tolerance > kPatternSteps) {
         throw std::invalid_argument("compress_patterns: tolerance must be between 0 and 8");
     }
-    if (max_patterns < 1 || max_patterns > kMaxPatterns) {
-        throw std::invalid_argument("compress_patterns: max_patterns must be between 1 and 92");
+    if (max_patterns < 1 || max_patterns > kMaxWidePatterns) {
+        throw std::invalid_argument("compress_patterns: max_patterns must be between 1 and 8464");
     }
 
     // tolerance が 8 なら全ブロックが最初のパターンにまとまるので，必ず終わる．
@@ -117,18 +132,30 @@ std::vector<std::vector<std::uint8_t>> expand_patterns(const PatternSet& set, st
     if (set.patterns.size() % kBlock != 0) {
         throw std::invalid_argument("expand_patterns: the dictionary length is not a multiple of 8");
     }
+    if (set.id_chars != 1 && set.id_chars != 2) {
+        throw std::invalid_argument("expand_patterns: id_chars must be 1 or 2");
+    }
     const std::size_t count = set.patterns.size() / kBlock;
+    const std::size_t width = static_cast<std::size_t>(set.id_chars);
 
     std::vector<std::vector<std::uint8_t>> tracks;
     tracks.reserve(set.orders.size());
     for (const std::string& order : set.orders) {
-        if (steps > order.size() * kBlock) {
+        if (order.size() % width != 0 || steps > order.size() / width * kBlock) {
             throw std::invalid_argument("expand_patterns: steps is beyond the end of the order");
         }
         std::vector<std::uint8_t> track(steps);
         for (std::size_t i = 0; i < steps; ++i) {
-            const int pattern = static_cast<unsigned char>(order[i / kBlock]) - kValueBase;
-            if (pattern < 0 || static_cast<std::size_t>(pattern) >= count) {
+            // パターン番号（1 文字，または 92 進 2 桁）．
+            long long pattern = 0;
+            for (std::size_t d = 0; d < width; ++d) {
+                const int digit = static_cast<unsigned char>(order[i / kBlock * width + d]) - kValueBase;
+                if (digit < 0 || digit >= static_cast<int>(kMaxPatterns)) {
+                    throw std::invalid_argument("expand_patterns: the order contains an invalid character");
+                }
+                pattern = pattern * static_cast<long long>(kMaxPatterns) + digit;
+            }
+            if (static_cast<std::size_t>(pattern) >= count) {
                 throw std::invalid_argument("expand_patterns: the order refers to a missing pattern");
             }
             const char ch = set.patterns[static_cast<std::size_t>(pattern) * kBlock + i % kBlock];

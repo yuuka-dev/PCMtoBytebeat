@@ -110,9 +110,23 @@ TEST_CASE("PT3: パターンが上限を超えたら，許容誤差を上げて�
     }
     const std::vector<Track> tracks = {track};
 
-    const PatternSet set = compress_patterns(tracks, 0);
+    // 2 文字の番号を使えば，まとめずに全部入る．
+    const PatternSet wide = compress_patterns(tracks, 0);
+    CHECK(wide.pattern_count() == 100);
+    CHECK(wide.id_chars == 2);
+    CHECK(wide.tolerance == 0);
+    CHECK(wide.changed == 0);
+    REQUIRE(wide.orders.size() == 1);
+    CHECK(wide.orders[0].size() == 200);
+    CHECK(wide.orders[0].substr(0, 4) == "###$");        // パターン 0，1
+    CHECK(wide.orders[0].substr(2 * 92, 2) == "$#");     // パターン 92 = 1 * 92 + 0
+    CHECK(expand_patterns(wide, 800) == tracks);
+
+    // 1 文字に収める指定なら，許容誤差を上げてまとめる．
+    const PatternSet set = compress_patterns(tracks, 0, kMaxPatterns);
 
     CHECK(set.pattern_count() <= kMaxPatterns);
+    CHECK(set.id_chars == 1);
     CHECK(set.tolerance >= 1);
     REQUIRE(set.orders.size() == 1);
     CHECK(set.orders[0].size() == 100);
@@ -150,14 +164,19 @@ TEST_CASE("PT4: 不正な入力は例外") {
     CHECK_THROWS_AS(compress_patterns(good, -1), std::invalid_argument);
     CHECK_THROWS_AS(compress_patterns(good, 9), std::invalid_argument);
     CHECK_THROWS_AS(compress_patterns(good, 0, 0), std::invalid_argument);
-    CHECK_THROWS_AS(compress_patterns(good, 0, 93), std::invalid_argument);
+    CHECK_THROWS_AS(compress_patterns(good, 0, kMaxWidePatterns + 1), std::invalid_argument);
     // 値 91（文字コード 126）は入る．
     CHECK(compress_patterns(std::vector<Track>{Track{91}}, 0).patterns == "~#######");
 
     PatternSet broken = compress_patterns(good, 0);
     broken.orders[0] = "$";  // 辞書に無いパターン
     CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
-    broken.orders[0] = "#";
+    broken.id_chars = 2;
+    broken.orders[0] = "#";    // 2 文字の番号なのに 1 文字しか無い
+    CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
+    broken.id_chars = 3;
+    CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
+    broken.id_chars = 1;
     broken.patterns[2] = ' ';  // 値にならない文字（35 未満）
     CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
     broken.patterns[2] = '#';
