@@ -5,12 +5,15 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #else
+#include <cerrno>
+
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>
@@ -83,11 +86,16 @@ public:
             if (!ReadConsoleInputW(in_, &record, 1, &count) || count == 0) {
                 return Key::of(Key::Kind::Eof);
             }
-            if (record.EventType != KEY_EVENT || !record.Event.KeyEvent.bKeyDown) {
+            if (record.EventType != KEY_EVENT) {
                 continue;
             }
             const KEY_EVENT_RECORD& event = record.Event.KeyEvent;
-            switch (event.wVirtualKeyCode) {
+            // キーを離したイベントは捨てる．ただし Alt + テンキーで入れた文字は，Alt を離したイベントに載って届く．
+            const bool alt_code = !event.bKeyDown && event.wVirtualKeyCode == VK_MENU && event.uChar.UnicodeChar != 0;
+            if (!event.bKeyDown && !alt_code) {
+                continue;
+            }
+            switch (alt_code ? 0 : event.wVirtualKeyCode) {
                 case VK_UP:
                     return Key::of(Key::Kind::Up);
                 case VK_DOWN:
@@ -153,6 +161,11 @@ public:
         WriteConsoleW(out_, wide.data(), static_cast<DWORD>(wide.size()), &written, nullptr);
     }
 
+    void discard_input() override {
+        FlushConsoleInputBuffer(in_);
+        high_surrogate_ = 0;
+    }
+
 private:
     HANDLE in_;
     HANDLE out_;
@@ -175,7 +188,8 @@ public:
         raw.c_iflag &= ~static_cast<tcflag_t>(IXON | ICRNL);
         raw.c_cc[VMIN] = 1;
         raw.c_cc[VTIME] = 0;
-        if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0) {
+        // TCSAFLUSH：切り替える前に打たれていたキーは捨てる．
+        if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) != 0) {
             throw std::runtime_error("cannot switch the terminal to key-by-key input");
         }
         write(kEnterScreen);
@@ -235,6 +249,9 @@ public:
     void write(std::string_view text) override {
         while (!text.empty()) {
             const ssize_t n = ::write(STDOUT_FILENO, text.data(), text.size());
+            if (n < 0 && errno == EINTR) {
+                continue;  // シグナルで中断されただけ
+            }
             if (n <= 0) {
                 return;
             }
@@ -242,18 +259,34 @@ public:
         }
     }
 
+    void discard_input() override { tcflush(STDIN_FILENO, TCIFLUSH); }
+
 private:
     // 1 バイト読む．入力が終わったら -1．
     static int read_byte() {
-        unsigned char byte = 0;
-        const ssize_t n = ::read(STDIN_FILENO, &byte, 1);
-        return (n == 1) ? byte : -1;
+        for (;;) {
+            unsigned char byte = 0;
+            const ssize_t n = ::read(STDIN_FILENO, &byte, 1);
+            if (n == 1) {
+                return byte;
+            }
+            if (n < 0 && errno == EINTR) {
+                continue;  // シグナルで中断されただけ
+            }
+            return -1;
+        }
     }
 
     // timeout_ms ミリ秒のあいだに入力が届くか．
     static bool has_input(int timeout_ms) {
-        pollfd fd{STDIN_FILENO, POLLIN, 0};
-        return poll(&fd, 1, timeout_ms) > 0;
+        for (;;) {
+            pollfd fd{STDIN_FILENO, POLLIN, 0};
+            const int ready = poll(&fd, 1, timeout_ms);
+            if (ready < 0 && errno == EINTR) {
+                continue;
+            }
+            return ready > 0;
+        }
     }
 
     // ESC の後ろを読む．知らない並びは Eof（読み捨ての印）を返す．

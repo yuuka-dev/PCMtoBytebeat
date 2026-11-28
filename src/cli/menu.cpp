@@ -61,6 +61,12 @@ bool ends_with(const std::string& text, const std::string& suffix) {
     return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+// ファイル名を引数にする．`-` で始まる名前は，オプションと取り違えられないよう `./` を前に付ける．
+std::string file_argument(const std::string& text) {
+    const std::string value = tui::trim_path(text);
+    return (!value.empty() && value.front() == '-') ? "./" + value : value;
+}
+
 // 文字列を行に分ける（末尾の空行は落とす）．
 std::vector<std::string> split_lines(const std::string& text) {
     std::vector<std::string> lines;
@@ -185,6 +191,8 @@ Leave run_form(tui::Terminal& terminal, MenuAction action, std::string& input) {
         ListView waiting("実行中…（終わるまでお待ちください）", {Item::button("wait", "コマンド: " + command_line)});
         draw(terminal, waiting);
         const RunResult result = execute(parse_args(args));
+        // 実行中に押されたキーは捨てる（待っている間の Enter で，結果の画面がすぐ閉じてしまわないように）．
+        terminal.discard_input();
         if (show_result(terminal, command_line, result) == Leave::Quit) {
             return Leave::Quit;
         }
@@ -249,6 +257,13 @@ std::vector<tui::Item> menu_form_items(MenuAction action, const std::string& inp
 
 std::vector<std::string> menu_form_args(MenuAction action, const tui::ListView& form) {
     std::vector<std::string> args = {subcommand(action)};
+    const auto add_file = [&](const char* option, const char* id) {
+        const std::string value = file_argument(form.value(id));
+        if (!value.empty()) {
+            args.emplace_back(option);
+            args.push_back(value);
+        }
+    };
     const auto add_value = [&](const char* option, const char* id) {
         const std::string value = tui::trim_path(form.value(id));
         if (!value.empty()) {
@@ -269,13 +284,13 @@ std::vector<std::string> menu_form_args(MenuAction action, const tui::ListView& 
         }
     };
 
-    const std::string input = tui::trim_path(form.value("input"));
+    const std::string input = file_argument(form.value("input"));
     if (!input.empty()) {
         args.push_back(input);
     }
     switch (action) {
         case MenuAction::Distill:
-            add_value("-o", "output");
+            add_file("-o", "output");
             add_value("--bpm", "bpm");
             add_flag("--detect-loop", "detect_loop");
             add_unless("--tolerance", "tolerance", "0");
@@ -286,7 +301,7 @@ std::vector<std::string> menu_form_args(MenuAction action, const tui::ListView& 
             add_value("--duration", "duration");
             break;
         case MenuAction::Encode:
-            add_value("-o", "output");
+            add_file("-o", "output");
             add_unless("--bits", "bits", "6");
             add_flag("--normalize", "normalize");
             add_flag("--loop", "loop");
@@ -297,10 +312,10 @@ std::vector<std::string> menu_form_args(MenuAction action, const tui::ListView& 
             add_value("--duration", "duration");
             break;
         case MenuAction::Render:
-            add_value("-o", "output");
+            add_file("-o", "output");
             add_unless("--rate", "rate", "8000");
             add_value("--duration", "duration");
-            add_value("--ref", "ref");
+            add_file("--ref", "ref");
             add_value("--ref-start", "ref_start");
             break;
         case MenuAction::Info:
@@ -351,8 +366,15 @@ std::string menu_form_problem(MenuAction action, const tui::ListView& form) {
     if (tui::trim_path(form.value("input")).empty()) {
         return "入力ファイルを入れてください";
     }
-    if (action != MenuAction::Info && tui::trim_path(form.value("output")).empty()) {
-        return "出力ファイルを入れてください";
+    if (action != MenuAction::Info) {
+        const std::string output = tui::trim_path(form.value("output"));
+        if (output.empty()) {
+            return "出力ファイルを入れてください";
+        }
+        if (output == "-") {
+            // コマンドラインでは標準出力の意味．メニューでは式が画面に流れるだけなので受け付けない．
+            return "出力に「-」は使えません（ファイル名を入れてください）";
+        }
     }
     try {
         parse_args(menu_form_args(action, form));

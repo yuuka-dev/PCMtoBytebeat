@@ -18,6 +18,9 @@ public:
 
     // UTF-8 の文字列（ANSI エスケープを含む）をそのまま書く．
     virtual void write(std::string_view text) = 0;
+
+    // まだ読んでいないキー入力を捨てる．
+    virtual void discard_input() = 0;
 };
 
 // 標準入力と標準出力がどちらも端末（対話できる）なら true．

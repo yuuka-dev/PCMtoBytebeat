@@ -46,6 +46,10 @@ public:
 
     void write(std::string_view text) override { written_ += text; }
 
+    // 偽の端末では，先に積んだキーを残す（数だけ覚えておく）．
+    void discard_input() override { ++discards_; }
+    int discards() const { return discards_; }
+
     void press(K kind, int times = 1) {
         for (int i = 0; i < times; ++i) {
             keys_.push_back(Key::of(kind));
@@ -71,6 +75,7 @@ public:
 private:
     std::deque<Key> keys_;
     std::string written_;
+    int discards_ = 0;
 };
 
 std::string utf8_of(const std::filesystem::path& path) {
@@ -210,6 +215,30 @@ TEST_CASE("N2: フォームの問題は 1 行で返す") {
     CHECK(w2b::menu_form_problem(MenuAction::Render, render).find("--ref-start needs --ref") != std::string::npos);
 }
 
+TEST_CASE("N2: `-` で始まるファイル名はオプションと取り違えない．出力の `-`（標準出力）はメニューでは使えない") {
+    ListView form = form_of(MenuAction::Encode, "-song.wav");
+    form.set_value("output", "-out.txt");
+    // `./` を前に付けて渡す（付けないと，パーサが知らないオプションとして弾く）．
+    const Args args = w2b::menu_form_args(MenuAction::Encode, form);
+    CHECK(args == Args{"encode", "./-song.wav", "-o", "./-out.txt"});
+    CHECK(w2b::menu_form_problem(MenuAction::Encode, form) == "");
+    const Command cmd = parse_args(args);
+    REQUIRE(std::holds_alternative<w2b::EncodeOptions>(cmd));
+    CHECK_FALSE(std::get<w2b::EncodeOptions>(cmd).to_stdout);
+
+    ListView render = form_of(MenuAction::Render, "a.txt");
+    render.set_value("ref", "-ref.wav");
+    CHECK(w2b::menu_form_args(MenuAction::Render, render) ==
+          Args{"render", "a.txt", "-o", "a.render.wav", "--ref", "./-ref.wav"});
+
+    // 出力に `-` だけを入れると，コマンドラインでは標準出力の意味になる．メニューでは式が画面に流れるだけなので弾く．
+    form.set_value("output", "-");
+    CHECK(w2b::menu_form_problem(MenuAction::Encode, form).find("ファイル名") != std::string::npos);
+    ListView distill = form_of(MenuAction::Distill, "a.wav");
+    distill.set_value("output", " - ");
+    CHECK_FALSE(w2b::menu_form_problem(MenuAction::Distill, distill).empty());
+}
+
 TEST_CASE("N3: 出力ファイルの既定の名前") {
     CHECK(w2b::menu_default_output(MenuAction::Distill, "song.mp3") == "song.distill.beat.txt");
     CHECK(w2b::menu_default_output(MenuAction::Encode, "song.mp3") == "song.beat.txt");
@@ -256,6 +285,33 @@ TEST_CASE("N4: 通し：distill を選び，入力を打って実行すると，
     CHECK(terminal.showed("結果：成功"));
     CHECK(terminal.showed("verify: ok"));
     CHECK(terminal.showed("chroma match: "));
+    // 実行の後に，待っている間のキー入力を 1 回捨てている．
+    CHECK(terminal.discards() == 1);
+}
+
+TEST_CASE("N5: 入力が終わったら，どの画面からでも抜ける") {
+    const fx::TempDir dir;
+    const auto wav = make_song_wav(dir);
+    // メインメニュー，フォーム，文字の編集中，結果の画面のそれぞれでキーが尽きる．
+    for (int stop_at = 0; stop_at < 4; ++stop_at) {
+        CAPTURE(stop_at);
+        FakeTerminal terminal;
+        if (stop_at >= 1) {
+            terminal.press(K::Down, 3);  // 情報を見る
+            terminal.press(K::Enter);
+        }
+        if (stop_at == 2) {
+            terminal.press(K::Enter);    // 入力ファイルの編集を始めたところで終わる
+        }
+        if (stop_at == 3) {
+            terminal.press(K::Down);
+            terminal.press(K::Enter);    // 実行して，結果の画面で終わる
+        }
+        MenuOptions options;
+        options.input = utf8_of(wav);
+        CHECK(w2b::run_menu(terminal, options) == 0);
+        CHECK(terminal.all_keys_used());
+    }
 }
 
 TEST_CASE("N5: 通し：info．ファイルを渡して開くと，入力が埋まっている") {

@@ -56,6 +56,9 @@ TEST_CASE("U1: 表示幅は ASCII が 1，全角が 2") {
     CHECK(display_width("ｱ") == 1);     // 半角カナは 1
     CHECK(display_width("é") == 1);
     CHECK(display_width("\xE3\x81") == 2);  // 途中で切れた UTF-8 は 1 バイト 1 桁
+    CHECK(display_width("\x81\x82") == 2);  // 先頭バイトの無い続きのバイト
+    CHECK(display_width("a\xE3" "b") == 3);  // 続きのバイトが来ない先頭バイト
+    CHECK(display_width("\xFF") == 1);
     CHECK(pad_right("入力", 8) == "入力    ");
     CHECK(pad_right("abcdef", 3) == "abcdef");
 }
@@ -75,6 +78,13 @@ TEST_CASE("U1: 末尾の 1 文字を取り除く") {
     std::string emoji = "a\xF0\x9F\x8E\xB5";  // a + 4 バイトの文字
     pop_last_character(emoji);
     CHECK(emoji == "a");
+    // 壊れた UTF-8 でも範囲の外には出ない（続きのバイトだけの並び）．
+    std::string broken = "\x81\x82\x83\x84\x85";
+    pop_last_character(broken);
+    CHECK(broken.size() == 1);  // 1 回に取り除くのは最大 4 バイト
+    pop_last_character(broken);
+    pop_last_character(broken);
+    CHECK(broken.empty());
 }
 
 TEST_CASE("U1: パスの前後の空白と引用符を取り除く") {
