@@ -2,6 +2,7 @@
 #include "cli/commands.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -22,6 +23,11 @@
 #include "audio/resample.hpp"
 #include "audio/wav_write.hpp"
 #include "beat/parse.hpp"
+#include "distill/chroma.hpp"
+#include "distill/loop.hpp"
+#include "distill/synth.hpp"
+#include "distill/tempo.hpp"
+#include "distill/transcribe.hpp"
 #include "encode/table.hpp"
 #include "render/render.hpp"
 
@@ -98,8 +104,9 @@ std::uint64_t resampled_length(std::size_t input_length, std::uint32_t in_rate, 
     return (scaled + in_rate - 1) / in_rate;
 }
 
-void write_expression(const EncodeOptions& options, const std::string& expr, std::ostream& out) {
-    if (options.to_stdout) {
+void write_expression(bool to_stdout, const std::filesystem::path& output, const std::string& expr,
+                      std::ostream& out) {
+    if (to_stdout) {
         out << expr;
         out.flush();
         if (!out) {
@@ -109,14 +116,14 @@ void write_expression(const EncodeOptions& options, const std::string& expr, std
         return;
     }
     // 改行を変換させないためバイナリで開く．末尾に改行は付けない（ファイルサイズ = 式のバイト数）．
-    std::ofstream f(options.output, std::ios::binary);
+    std::ofstream f(output, std::ios::binary);
     if (!f) {
-        throw std::runtime_error("cannot open output file: " + to_utf8(options.output));
+        throw std::runtime_error("cannot open output file: " + to_utf8(output));
     }
     f.write(expr.data(), static_cast<std::streamsize>(expr.size()));
     f.flush();
     if (!f) {
-        throw std::runtime_error("cannot write output file: " + to_utf8(options.output));
+        throw std::runtime_error("cannot write output file: " + to_utf8(output));
     }
 }
 
@@ -160,7 +167,7 @@ int run_encode(const EncodeOptions& options, std::ostream& out, std::ostream& er
         }
 
         const std::string expr = emit(program, options.dialect);
-        write_expression(options, expr, out);
+        write_expression(options.to_stdout, options.output, expr, out);
 
         const double seconds = static_cast<double>(codes.size()) / options.rate;
         err << "mode: table, dialect: " << dialect_name(options.dialect) << ", bits: " << options.bits
@@ -274,6 +281,93 @@ int run_render(const RenderOptions& options, std::ostream&, std::ostream& err) {
             }
         }
         err << "note: evaluated with JavaScript semantics\n";
+        return 0;
+    } catch (const std::exception& e) {
+        err << "error: " << e.what() << "\n";
+        return 1;
+    }
+}
+
+int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& err) {
+    try {
+        const auto started = std::chrono::steady_clock::now();
+
+        const DecodedAudio audio = decode_file(options.input);
+        const std::span<const float> range = select_range(audio, options.start, options.duration, "--start");
+        const std::vector<float> resampled = resample(range, audio.sample_rate, options.rate);
+
+        // 採譜：テンポとステップの位置 → ステップごとの音程・音量．
+        const distill::Tempo tempo = distill::estimate_tempo(resampled, options.rate, options.bpm);
+        distill::Song song = distill::transcribe(resampled, options.rate, tempo.grid);
+
+        // 繰り返しが見つかったら 1 周分だけを式にして，ループさせる．
+        bool loop = options.loop;
+        std::optional<distill::LoopPoint> loop_point;
+        if (options.detect_loop) {
+            loop_point = distill::find_loop(song);
+            if (loop_point) {
+                song = distill::first_steps(song, loop_point->steps);
+                loop = true;
+            }
+        }
+
+        const distill::Distilled distilled = distill::build_synth_program(song, options.tolerance, loop);
+
+        // 出す前に必ず照合する：IR を全 t で評価した結果 == 楽譜を参照シンセで鳴らした結果．
+        if (const auto bad = distill::first_mismatch(distilled.program, distilled.song, loop)) {
+            throw std::runtime_error("internal error: the expression does not reproduce the score at t=" +
+                                     std::to_string(*bad));
+        }
+
+        const std::string expr = emit(distilled.program, options.dialect);
+        write_expression(options.to_stdout, options.output, expr, out);
+
+        const distill::ChromaMatch chroma = distill::chroma_match(resampled, tempo.grid, distilled.song, loop);
+        const std::size_t steps = distilled.song.noise.size();
+        const double seconds = static_cast<double>(steps) * distilled.song.tick / options.rate;
+        const double elapsed =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+
+        // 音程テーブルの丸めによる，平均律からのずれの最大値（セント）．
+        const distill::Tuning tuning = distill::make_tuning(options.rate);
+        double worst_cents = 0.0;
+        for (int note = 0; note < distill::kNoteCount; ++note) {
+            const double cents = 1200.0 * std::log2(distill::note_frequency(tuning, options.rate, note) /
+                                                    distill::equal_temperament_frequency(note));
+            worst_cents = std::max(worst_cents, std::abs(cents));
+        }
+
+        err << "mode: distill, dialect: " << dialect_name(options.dialect) << ", loop: " << (loop ? "on" : "off")
+            << "\n"
+            << "sample rate: " << options.rate << " Hz, tempo: " << fixed_text(tempo.bpm, 2, false) << " BPM"
+            << (tempo.estimated ? " (estimated; use --bpm to override)" : "") << ", tick: " << distilled.song.tick
+            << " samples, steps: " << steps << ", duration: " << seconds_text(seconds) << " s\n";
+        if (options.detect_loop) {
+            if (loop_point) {
+                err << "loop: found a period of " << loop_point->steps << " steps (mismatch "
+                    << fixed_text(100.0 * loop_point->mismatch, 1, false) << " %); kept one cycle\n";
+            } else {
+                err << "loop: no repeating period found; kept the whole score\n";
+            }
+        }
+        err << "patterns: notes " << distilled.notes[0].pattern_count() << " / "
+            << distilled.notes[1].pattern_count() << " / " << distilled.notes[2].pattern_count() << ", levels "
+            << distilled.levels.pattern_count() << " (changed " << distilled.changed << " steps)\n"
+            << "expression: " << expr.size() << " bytes (table mode at 6 bits would be about "
+            << static_cast<std::uint64_t>(steps) * distilled.song.tick << " bytes)\n"
+            << "verify: ok (IR output matches the synthesized score for every t)\n";
+        if (std::isnan(chroma.score)) {
+            err << "chroma match: n/a\n";
+        } else {
+            err << "chroma match: " << fixed_text(100.0 * chroma.score, 1, false) << " % (" << chroma.steps
+                << " steps)\n";
+        }
+        err << "time: " << fixed_text(elapsed, 1, false) << " s\n"
+            << "note: this is an approximation; tuning error is at most " << fixed_text(worst_cents, 0, false)
+            << " cents\n";
+        if (options.rate != 8000) {
+            err << "note: set the player's sample rate to " << options.rate << " Hz\n";
+        }
         return 0;
     } catch (const std::exception& e) {
         err << "error: " << e.what() << "\n";

@@ -210,6 +210,92 @@ RenderOptions parse_render(std::span<const std::string> args) {
     return o;
 }
 
+DistillOptions parse_distill(std::span<const std::string> args) {
+    DistillOptions o;
+    bool have_input = false;
+    bool have_output = false;
+
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& arg = args[i];
+
+        const auto value = [&]() -> const std::string& {
+            if (i + 1 >= args.size()) {
+                throw UsageError("missing value for " + arg);
+            }
+            return args[++i];
+        };
+
+        if (arg == "-o" || arg == "--output") {
+            const std::string& v = value();
+            have_output = true;
+            o.to_stdout = (v == "-");
+            o.output = o.to_stdout ? std::filesystem::path() : path_from_utf8(v);
+        } else if (arg == "--rate") {
+            const std::string& v = value();
+            std::uint32_t rate = 0;
+            if (!parse_uint(v, rate) || rate < 4000 || rate > 48000) {
+                throw UsageError("invalid --rate '" + v + "' (distill expects an integer from 4000 to 48000)");
+            }
+            o.rate = rate;
+        } else if (arg == "--dialect") {
+            const std::string& v = value();
+            if (v == "js") {
+                o.dialect = Dialect::Js;
+            } else if (v == "c") {
+                o.dialect = Dialect::C;
+            } else {
+                throw UsageError("invalid --dialect '" + v + "' (expected: js or c)");
+            }
+        } else if (arg == "--start") {
+            const std::string& v = value();
+            if (!parse_double(v, o.start) || o.start < 0.0) {
+                throw UsageError("invalid --start '" + v + "' (expected seconds, 0 or more)");
+            }
+        } else if (arg == "--duration") {
+            const std::string& v = value();
+            double seconds = 0.0;
+            if (!parse_double(v, seconds) || seconds <= 0.0) {
+                throw UsageError("invalid --duration '" + v + "' (expected seconds, more than 0)");
+            }
+            o.duration = seconds;
+        } else if (arg == "--bpm") {
+            const std::string& v = value();
+            double bpm = 0.0;
+            if (!parse_double(v, bpm) || bpm < 20.0 || bpm > 400.0) {
+                throw UsageError("invalid --bpm '" + v + "' (expected a number from 20 to 400)");
+            }
+            o.bpm = bpm;
+        } else if (arg == "--tolerance") {
+            const std::string& v = value();
+            std::uint32_t tolerance = 0;
+            if (!parse_uint(v, tolerance) || tolerance > 8) {
+                throw UsageError("invalid --tolerance '" + v + "' (expected an integer from 0 to 8)");
+            }
+            o.tolerance = static_cast<int>(tolerance);
+        } else if (arg == "--loop") {
+            o.loop = true;
+        } else if (arg == "--detect-loop") {
+            o.detect_loop = true;
+        } else if (arg.size() > 1 && arg[0] == '-') {
+            throw UsageError("unknown option '" + arg + "'");
+        } else {
+            if (have_input) {
+                throw UsageError("distill takes exactly one input file");
+            }
+            have_input = true;
+            o.input = path_from_utf8(arg);
+        }
+    }
+
+    if (!have_input) {
+        throw UsageError("distill needs an input file");
+    }
+    if (!have_output) {
+        throw UsageError("distill needs -o <file> (use '-o -' for stdout)");
+    }
+    return o;
+}
+
 }  // namespace
 
 Command parse_args(std::span<const std::string> args) {
@@ -229,6 +315,9 @@ Command parse_args(std::span<const std::string> args) {
     if (command == "render") {
         return parse_render(args.subspan(1));
     }
+    if (command == "distill") {
+        return parse_distill(args.subspan(1));
+    }
     throw UsageError("unknown command '" + command + "'");
 }
 
@@ -240,6 +329,8 @@ std::string usage_text() {
            "                  [--dither none|tpdf] [--normalize]\n"
            "  wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration SEC]\n"
            "                  [--ref <input>] [--ref-start SEC]\n"
+           "  wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start SEC]\n"
+           "                  [--duration SEC] [--bpm BPM] [--loop] [--detect-loop] [--tolerance 0..8]\n"
            "\n"
            "encode:\n"
            "  <input>      WAV, MP3 or FLAC file\n"
@@ -261,7 +352,21 @@ std::string usage_text() {
            "               length of --ref)\n"
            "  --ref        original audio; prints the SNR against it\n"
            "  --ref-start  where the expression starts in --ref, in seconds (same value as\n"
-           "               encode --start)\n";
+           "               encode --start)\n"
+           "\n"
+           "distill (transcribes the audio and writes a short, approximate expression:\n"
+           "         three voices and noise, played from pattern tables):\n"
+           "  -o <file>      where to write the expression ('-o -' writes it to stdout)\n"
+           "  --rate         output sample rate in Hz, 4000..48000 (default 8000)\n"
+           "  --dialect      js (default) or c, as for encode\n"
+           "  --start        start position in seconds (default 0)\n"
+           "  --duration     length in seconds (default: to the end)\n"
+           "  --bpm          tempo; if omitted it is estimated (90..180) and printed\n"
+           "  --loop         repeat forever instead of going silent after the last step\n"
+           "  --detect-loop  look for a repeating period in the transcribed score and keep one\n"
+           "                 cycle (implies --loop when a period is found)\n"
+           "  --tolerance    steps per 8-step pattern that may differ when merging patterns\n"
+           "                 (default 0: exact; larger values give a shorter expression)\n";
 }
 
 }  // namespace w2b

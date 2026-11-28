@@ -29,4 +29,8 @@ inline constexpr std::uint64_t kMaxRenderSamples = 2147483647ULL;
 // N は --duration，式の根の `t<N?…`，--ref の長さの順で決める．情報はすべて err へ出す（out は使わない）．
 int run_render(const RenderOptions& options, std::ostream& out, std::ostream& err);
 
+// デコード → 切り出し → リサンプル → テンポ推定 → 採譜 → （繰り返しの検出）→ 辞書化 → IR 構築 → 検証 → emit．
+// 式はファイル（`-o -` なら out）へ，それ以外の情報は err へ出す．
+int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& err);
+
 }  // namespace w2b

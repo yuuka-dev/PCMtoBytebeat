@@ -29,7 +29,10 @@ int run(const std::vector<std::string>& args) {
         if (const auto* encode = std::get_if<w2b::EncodeOptions>(&command)) {
             return w2b::run_encode(*encode, std::cout, std::cerr);
         }
-        return w2b::run_render(std::get<w2b::RenderOptions>(command), std::cout, std::cerr);
+        if (const auto* render = std::get_if<w2b::RenderOptions>(&command)) {
+            return w2b::run_render(*render, std::cout, std::cerr);
+        }
+        return w2b::run_distill(std::get<w2b::DistillOptions>(command), std::cout, std::cerr);
     } catch (const w2b::UsageError& e) {
         std::cerr << "error: " << e.what() << " (run 'wav2beat --help' for usage)\n";
         return 2;
