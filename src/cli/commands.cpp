@@ -368,6 +368,9 @@ int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& 
         if (options.rate != 8000) {
             err << "note: set the player's sample rate to " << options.rate << " Hz\n";
         }
+        if (expr.size() > kLargeExpressionBytes) {
+            err << "warning: the expression is larger than 1 MiB; sharing it by URL from the player may not work\n";
+        }
         return 0;
     } catch (const std::exception& e) {
         err << "error: " << e.what() << "\n";
