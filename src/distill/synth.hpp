@@ -24,8 +24,9 @@ struct Distilled {
 // 楽譜から式を作る．式は状態を持たない（t だけから計算できる）．
 //   loop = false：最後のステップの後は 128（無音）．`t<N?…:128`
 //   loop = true ：先頭に戻って繰り返す
-// tolerance はパターンをまとめるときの許容誤差（0〜8．0 なら楽譜は変わらない．ただし辞書が
-// 92 パターンを超えるときは自動で上がる）．楽譜が壊れていれば std::invalid_argument．
+// tolerance はパターンをまとめるときの許容誤差（0〜8．0 なら楽譜は変わらない）．
+// 辞書が 92 パターンを超えたら，並び順のパターン番号を 2 文字にする（8464 パターンまで）．
+// 楽譜が壊れていれば std::invalid_argument．
 Distilled build_synth_program(const Song& song, int tolerance, bool loop);
 
 // 検証：IR を t = 0..(全サンプル数 + 1 ステップ) で評価した出力バイトが，参照シンセと一致するか調べる．

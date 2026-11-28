@@ -2,6 +2,7 @@
 #include "distill_fixtures.hpp"
 
 #include <array>
+#include <cmath>
 
 namespace dfx {
 
@@ -76,6 +77,50 @@ Song random_song(std::size_t steps, std::uint32_t tick, std::uint32_t seed) {
         song.noise[s] = static_cast<std::uint8_t>(next(4));
     }
     return song;
+}
+
+std::vector<float> render_clean(const Song& song) {
+    using namespace w2b::distill;
+    constexpr double kPi = 3.14159265358979323846;
+    const std::size_t steps = step_count(song);
+    const Tuning tuning = make_tuning(song.rate);
+    const double nyquist = song.rate / 2.0;
+    std::vector<float> out(steps * song.tick, 0.0f);
+    std::uint32_t state = 777;
+
+    for (std::size_t s = 0; s < steps; ++s) {
+        for (std::size_t c = 0; c < song.pitched.size(); ++c) {
+            const Step step = song.pitched[c][s];
+            if (step.level == 0) {
+                continue;
+            }
+            const double freq = note_frequency(tuning, song.rate, step.note);
+            const double gain = (c == 0 ? kSquareGain0 : c == 1 ? kSquareGain1 : kTriangleAmplitude) * step.level / 128.0;
+            for (std::uint32_t i = 0; i < song.tick; ++i) {
+                // 音が続くステップでも位相がつながるよう，曲の先頭からの時刻で位相を決める．
+                const double time = static_cast<double>(s * song.tick + i) / song.rate;
+                double v = 0.0;
+                for (int h = 1; freq * h < 0.95 * nyquist; h += 2) {
+                    const double partial = std::sin(2.0 * kPi * freq * h * time);
+                    if (c == 2) {
+                        v += 8.0 / (kPi * kPi) * ((h / 2) % 2 == 0 ? 1.0 : -1.0) * partial / (h * h);
+                    } else {
+                        v += 4.0 / kPi * partial / h;
+                    }
+                }
+                out[s * song.tick + i] += static_cast<float>(gain * v);
+            }
+        }
+        if (song.noise[s] != 0) {
+            // 一様乱数．分散を ±1 の乱数ビットと同じにする（振幅 √3 倍）．
+            const double gain = kNoiseGain * song.noise[s] / 128.0 * std::sqrt(3.0);
+            for (std::uint32_t i = 0; i < song.tick; ++i) {
+                state = state * 1664525u + 1013904223u;
+                out[s * song.tick + i] += static_cast<float>(gain * (static_cast<double>(state >> 8) / 8388608.0 - 1.0));
+            }
+        }
+    }
+    return out;
 }
 
 }  // namespace dfx

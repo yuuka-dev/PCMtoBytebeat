@@ -222,17 +222,30 @@ TEST_CASE("SY3: 許容誤差を付けると楽譜は変わるが，式は変わ�
     CHECK(first_mismatch(d.program, song, false).has_value());
 }
 
-TEST_CASE("SY3: 辞書が 92 パターンを超える楽譜は，許容誤差が自動で上がる") {
+TEST_CASE("SY3: 辞書が 92 パターンを超える楽譜は，パターン番号を 2 文字にして，まとめずに式にする") {
     // 200 ステップ = 25 ブロック．音量の辞書は 4 トラック × 25 = 100 ブロックで，乱数なのでほぼ全部が別のパターン．
     const Song song = dfx::random_song(200, 60, 2026);
 
-    const Distilled d = build_synth_program(song, 0, true);
+    for (const bool loop : {false, true}) {
+        CAPTURE(loop);
+        const Distilled d = build_synth_program(song, 0, loop);
 
-    CHECK(d.levels.pattern_count() <= kMaxPatterns);
-    CHECK(d.levels.tolerance >= 1);
-    CHECK(d.changed > 0);
-    CHECK(d.changed == differences(d.song, song));
-    CHECK(first_mismatch(d.program, d.song, true) == std::nullopt);
+        CHECK(d.levels.pattern_count() > kMaxPatterns);
+        CHECK(d.levels.id_chars == 2);
+        CHECK(d.notes[0].id_chars == 1);
+        CHECK(d.changed == 0);
+        CHECK(same_song(d.song, song));
+        CHECK(first_mismatch(d.program, song, loop) == std::nullopt);
+
+        // テキストにして読み直しても同じ．途中の値は C の int でも同じになる範囲．
+        const w2b::ir::Program parsed = w2b::parse_expression(w2b::emit(d.program, w2b::Dialect::C));
+        CHECK(first_mismatch(parsed, song, loop) == std::nullopt);
+        CRangeChecker checker(d.program);
+        for (std::int64_t t = 0; t < 12000; t += 3) {
+            checker.run(t);
+        }
+        CHECK(checker.problem() == "");
+    }
 }
 
 TEST_CASE("SY4: 1 回再生の式は先頭が t<N のガードで，終わった後は 128") {
