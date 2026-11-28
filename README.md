@@ -40,6 +40,7 @@ t<32000?"CCDDEFFGGFFEEDDCCBA@><:876679<@EJNRUVVUSQNKHFDCA?=;
 - 式は状態を持たない（`t` だけから計算できる）
 - 出力する前に毎回，式を全 `t` で評価して量子化済み PCM とビット一致することを確かめる
 - `--start` / `--duration` での切り出し，`--loop`，TPDF ディザ
+- `--normalize`：量子化の前にピークをフルスケールに合わせる（音量の小さい音源でノイズが減る）
 
 ## 技術スタック
 
@@ -128,10 +129,12 @@ ctest --test-dir build --output-on-failure
 wav2beat info   <input>
 wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
                 [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf]
+                [--normalize]
 ```
 
 | 操作 | コマンド |
 |---|---|
+| 音量の小さい音源を全段に広げてから変換する | `wav2beat encode input.mp3 -o out/a.beat.txt --normalize` |
 | 入力の情報を見る | `wav2beat info input.flac` |
 | 6bit の式にする（既定） | `wav2beat encode input.wav -o out/a.beat.txt` |
 | 8bit にする | `wav2beat encode input.wav -o out/a.beat.txt --bits 8` |

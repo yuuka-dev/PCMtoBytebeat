@@ -32,6 +32,7 @@ struct EncodeOptions {
     double start = 0.0;              // 切り出し開始（秒）
     std::optional<double> duration;  // 切り出す長さ（秒）．未指定なら最後まで
     bool loop = false;
+    bool normalize = false;          // 量子化の前にピークを 1.0 に合わせる
 };
 
 using Command = std::variant<HelpOptions, InfoOptions, EncodeOptions>;

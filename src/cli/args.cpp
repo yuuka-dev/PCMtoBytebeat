@@ -119,6 +119,8 @@ EncodeOptions parse_encode(std::span<const std::string> args) {
             o.duration = seconds;
         } else if (arg == "--loop") {
             o.loop = true;
+        } else if (arg == "--normalize") {
+            o.normalize = true;
         } else if (arg.size() > 1 && arg[0] == '-') {
             throw UsageError("unknown option '" + arg + "'");
         } else {
@@ -163,7 +165,7 @@ std::string usage_text() {
            "  wav2beat info   <input>\n"
            "  wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]\n"
            "                  [--dialect js|c] [--start SEC] [--duration SEC] [--loop]\n"
-           "                  [--dither none|tpdf]\n"
+           "                  [--dither none|tpdf] [--normalize]\n"
            "\n"
            "  <input>      WAV, MP3 or FLAC file\n"
            "  -o <file>    where to write the expression ('-o -' writes it to stdout)\n"
@@ -174,7 +176,8 @@ std::string usage_text() {
            "  --start      start position in seconds (default 0)\n"
            "  --duration   length in seconds (default: to the end)\n"
            "  --loop       repeat forever instead of going silent after the last sample\n"
-           "  --dither     none (default) or tpdf\n";
+           "  --dither     none (default) or tpdf\n"
+           "  --normalize  scale the audio so that its peak is full scale before quantizing\n";
 }
 
 }  // namespace w2b
