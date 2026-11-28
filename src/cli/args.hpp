@@ -35,7 +35,16 @@ struct EncodeOptions {
     bool normalize = false;          // 量子化の前にピークを 1.0 に合わせる
 };
 
-using Command = std::variant<HelpOptions, InfoOptions, EncodeOptions>;
+struct RenderOptions {
+    std::filesystem::path input;               // 式ファイル
+    std::filesystem::path output;              // 書き出す WAV
+    std::uint32_t rate = 8000;                 // 式を鳴らすサンプルレート（Hz）．encode --rate と同じ値
+    std::optional<double> duration;            // 書き出す長さ（秒）．未指定なら式か参照から決める
+    std::optional<std::filesystem::path> ref;  // SNR を測る元音源
+    double ref_start = 0.0;                    // 元音源の切り出し開始（秒）．encode --start と同じ値
+};
+
+using Command = std::variant<HelpOptions, InfoOptions, EncodeOptions, RenderOptions>;
 
 // 引数の誤り．メッセージは 1 行．
 class UsageError : public std::runtime_error {

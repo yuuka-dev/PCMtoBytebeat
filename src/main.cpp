@@ -26,7 +26,10 @@ int run(const std::vector<std::string>& args) {
         if (const auto* info = std::get_if<w2b::InfoOptions>(&command)) {
             return w2b::run_info(*info, std::cout, std::cerr);
         }
-        return w2b::run_encode(std::get<w2b::EncodeOptions>(command), std::cout, std::cerr);
+        if (const auto* encode = std::get_if<w2b::EncodeOptions>(&command)) {
+            return w2b::run_encode(*encode, std::cout, std::cerr);
+        }
+        return w2b::run_render(std::get<w2b::RenderOptions>(command), std::cout, std::cerr);
     } catch (const w2b::UsageError& e) {
         std::cerr << "error: " << e.what() << " (run 'wav2beat --help' for usage)\n";
         return 2;
