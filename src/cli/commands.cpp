@@ -234,6 +234,7 @@ int run_render(const RenderOptions& options, std::ostream&, std::ostream& err) {
         // 書き出す長さに当たる分だけを元のレートで切ってからリサンプルする
         // （encode --duration と同じく，切り口の先を無音として扱うため）．
         std::optional<Comparison> comparison;
+        std::size_t overlap = 0;  // 参照と式の出力が重なるサンプル数
         if (ref_audio) {
             const double source_per_output = static_cast<double>(ref_audio->sample_rate) / options.rate;
             const double source_wanted = std::floor(static_cast<double>(count) * source_per_output);
@@ -247,6 +248,7 @@ int run_render(const RenderOptions& options, std::ostream&, std::ostream& err) {
                 rendered[i] = (static_cast<float>(bytes[i]) - 128.0f) / 128.0f;
             }
             comparison = compare(reference, rendered);
+            overlap = std::min(reference.size(), rendered.size());
         }
 
         write_wav_u8(options.output, bytes, options.rate);
@@ -259,9 +261,13 @@ int run_render(const RenderOptions& options, std::ostream&, std::ostream& err) {
             err << "snr: " << snr_text(comparison->snr_db) << " (gain " << fixed_text(comparison->gain, 3, false)
                 << ", offset " << fixed_text(comparison->offset, 3, true) << ", compared " << comparison->count
                 << " samples)\n";
-            if (comparison->count < count) {
-                err << "note: the reference is shorter than the rendered audio; only the first "
-                    << comparison->count << " samples were compared\n";
+            if (overlap < count) {
+                err << "note: the reference is shorter than the rendered audio; only the first " << overlap
+                    << " samples were compared\n";
+            }
+            if (comparison->count < overlap) {
+                err << "note: skipped " << (overlap - comparison->count)
+                    << " samples that are not finite (NaN or inf) in the reference\n";
             }
         }
         err << "note: evaluated with JavaScript semantics\n";

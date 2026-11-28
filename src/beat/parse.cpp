@@ -130,6 +130,10 @@ private:
     // 10 進の整数．pos_ は数字を指していること．
     double parse_number() {
         const std::size_t start = pos_;
+        if (text_[pos_] == '0' && pos_ + 1 < text_.size() && is_digit(text_[pos_ + 1])) {
+            // 非 strict の JS は 010 を 8 進（= 8）として読む．10 進として読むとプレイヤーと値がずれる．
+            fail_at(start, "numbers with a leading zero are not supported (JavaScript reads them as octal)");
+        }
         double value = 0.0;
         while (!at_end() && is_digit(text_[pos_])) {
             value = value * 10.0 + (text_[pos_] - '0');

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -574,6 +575,19 @@ TEST_CASE("RC4: --ref で元音源との SNR を表示する") {
         const Result r = render(o);
         REQUIRE(r.code == 0);
         CHECK(contains(r.err, "snr: n/a"));
+    }
+    SUBCASE("参照に NaN があればその組だけ飛ばす（「参照が短い」とは言わない）") {
+        auto samples = fx::sine(997.0, 0.9, 8000, 8000);
+        samples[100] = std::numeric_limits<float>::quiet_NaN();
+        const auto with_nan = dir.path() / "nan.wav";
+        fx::write_wav_f32(with_nan, samples, 8000, 1);
+        REQUIRE(encode(e).code == 0);
+        o.ref = with_nan;
+        const Result r = render(o);
+        REQUIRE(r.code == 0);
+        CHECK(contains(r.err, "compared 7999 samples"));
+        CHECK(snr_of(r.err) > 34.7);
+        CHECK_FALSE(contains(r.err, "shorter"));
     }
 }
 

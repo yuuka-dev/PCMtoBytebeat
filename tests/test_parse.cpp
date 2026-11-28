@@ -268,8 +268,12 @@ TEST_CASE("P10: 文法エラーは位置つきの 1 行で伝える") {
         "t?1:",
         R"x("abc")x",
         R"x("abc".foo(t))x",
-        R"x("abc".charCodeAt(t)x",
+        "\"abc\".charCodeAt(t",
+        "\"abc\".charCodeAt(t)x",
         R"x("abc".charCodeAt t)x",
+        "t%010",  // 非 strict の JS では 8 進（= 8）．10 として読むと値がずれる
+        "t%08",
+        "00",
         R"x("abc"[t)x",
         "t,t",
         "\xe3\x81\x82",
