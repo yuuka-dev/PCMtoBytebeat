@@ -32,9 +32,13 @@ add_library(wav2beat_core STATIC
   src/audio/resample.cpp
   src/audio/quantize.cpp
   src/audio/normalize.cpp
+  src/audio/compare.cpp
+  src/audio/wav_write.cpp
   src/beat/ir.cpp
   src/beat/emit.cpp
+  src/beat/parse.cpp
   src/encode/table.cpp
+  src/render/render.cpp
   src/cli/args.cpp
   src/cli/commands.cpp
 )
@@ -57,9 +61,12 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_resample.cpp
     tests/test_quantize.cpp
     tests/test_normalize.cpp
+    tests/test_compare.cpp
     tests/test_ir.cpp
     tests/test_emit.cpp
+    tests/test_parse.cpp
     tests/test_table.cpp
+    tests/test_render.cpp
     tests/test_cli.cpp
   )
   target_include_directories(wav2beat_tests PRIVATE tests)

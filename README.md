@@ -41,6 +41,7 @@ t<32000?"CCDDEFFGGFFEEDDCCBA@><:876679<@EJNRUVVUSQNKHFDCA?=;
 - 出力する前に毎回，式を全 `t` で評価して量子化済み PCM とビット一致することを確かめる
 - `--start` / `--duration` での切り出し，`--loop`，TPDF ディザ
 - `--normalize`：量子化の前にピークをフルスケールに合わせる（音量の小さい音源でノイズが減る）
+- `render`：式テキストを読んで 8bit の WAV に書き戻す．元音源を渡すと SNR を表示する
 
 ## 技術スタック
 
@@ -75,10 +76,24 @@ beat/ir の式  ──  評価器で全 t を計算し，コード列と照合
 式テキスト
 ```
 
+`render` は逆向きにたどる：
+
+```
+式テキスト
+   │  beat/parse       encode が出す文法を読んで IR に戻す
+   ▼
+beat/ir の式
+   │  render/render    t = 0..N-1 を評価して出力バイトにする
+   │  audio/wav_write  8bit 符号なし PCM の WAV に書く
+   │  audio/compare    元音源と比べて SNR を出す（--ref を付けたとき）
+   ▼
+WAV
+```
+
 - 式は必ず IR 経由で出す（文字列連結で組み立てない）．
 - 評価器は JS の意味論に合わせ，JS と C で意味がずれる構文は出さない（除算は `(a/b|0)` の形だけ）．
 
-設計上の決定と式の形の詳細は [docs/plan-phase1.md](docs/plan-phase1.md) を参照．
+設計上の決定と式の形の詳細は [docs/plan-phase1.md](docs/plan-phase1.md)（encode），[docs/plan-phase2.md](docs/plan-phase2.md)（render）を参照．
 
 ## はじめ方
 
@@ -130,6 +145,7 @@ wav2beat info   <input>
 wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
                 [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf]
                 [--normalize]
+wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration 秒] [--ref <元音源>] [--ref-start 秒]
 ```
 
 | 操作 | コマンド |
@@ -140,9 +156,27 @@ wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
 | 8bit にする | `wav2beat encode input.wav -o out/a.beat.txt --bits 8` |
 | 10 秒目から 5 秒ぶんをループさせる | `wav2beat encode input.mp3 -o out/a.beat.txt --start 10 --duration 5 --loop` |
 | C 方言で stdout に出す | `wav2beat encode input.wav -o - --dialect c` |
+| 式を WAV に書き戻す | `wav2beat render out/a.beat.txt -o out/a.wav` |
+| 書き戻して元音源との SNR を見る | `wav2beat render out/a.beat.txt -o out/a.wav --ref input.wav` |
+| ループする式を 10 秒ぶん書き戻す | `wav2beat render out/loop.beat.txt -o out/loop.wav --duration 10` |
 
 - 式は `-o` のファイルへ（`-o -` で stdout），それ以外の情報は stderr へ出る．
 - 失敗時は 0 以外で終了し，原因を 1 行で stderr に出す（1 = 実行時エラー，2 = 引数エラー）．
+
+### 書き戻して確かめる
+
+```console
+$ wav2beat render out/demo-6bit.beat.txt -o out/demo-6bit.wav --ref demo.wav
+expression: 32034 bytes, tables: 1
+sample rate: 8000 Hz, samples: 32000, duration: 4.000 s (length from the t<N guard)
+snr: 28.6 dB (gain 1.030, offset +0.000, compared 32000 samples)
+note: evaluated with JavaScript semantics
+```
+
+- 書き出す WAV は 8bit 符号なし PCM・モノラルで，データ部はプレイヤーが鳴らすバイト列そのもの．
+- 長さは `--duration`，式の先頭の `t<N?…`，`--ref` の長さの順で決める．`--loop` の式は `--duration` か `--ref` が要る．
+- SNR は，音量と直流のずれを最小二乗で合わせてから測る（6bit の式は振幅が 124/128 倍になるため）．同じ音源なら 8bit は 6bit より約 12 dB 高くなる．
+- `encode` で `--rate` や `--start` を指定した式は，`render` にも同じ値を `--rate` と `--ref-start` で渡す．
 
 ### プレイヤーで鳴らす
 
@@ -166,6 +200,7 @@ wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
 - `t` が 2^31 を超える領域の動作は保証しない．
 - c 方言の 8bit は同じ文字列リテラルを 2 回含む（式だけでは変数を宣言できないため）．
 - c 方言は GCC / Clang を想定している．文字列リテラル長に上限のあるコンパイラ（MSVC など）では，長い式がコンパイルできない可能性がある（未検証）．
+- `render` が読めるのは `encode` が出す文法だけ（`& | ^` などを使う手書きの Bytebeat 式は読めない）．評価は方言によらず JS の意味論で行う．
 - Floatbeat / Funcbeat は対象外．
 
 ## ライセンス

@@ -37,6 +37,15 @@ bool parse_uint(const std::string& s, std::uint32_t& out) {
     return !s.empty() && result.ec == std::errc() && result.ptr == last;
 }
 
+// --rate の値．範囲外や数値でなければ UsageError．
+std::uint32_t parse_rate(const std::string& v) {
+    std::uint32_t rate = 0;
+    if (!parse_uint(v, rate) || rate < kMinRate || rate > kMaxRate) {
+        throw UsageError("invalid --rate '" + v + "' (expected an integer from 1000 to 96000)");
+    }
+    return rate;
+}
+
 InfoOptions parse_info(std::span<const std::string> args) {
     if (args.size() != 1) {
         throw UsageError("info takes exactly one input file");
@@ -74,10 +83,7 @@ EncodeOptions parse_encode(std::span<const std::string> args) {
                 throw UsageError("unknown mode '" + v + "' (expected: table)");
             }
         } else if (arg == "--rate") {
-            const std::string& v = value();
-            if (!parse_uint(v, o.rate) || o.rate < kMinRate || o.rate > kMaxRate) {
-                throw UsageError("invalid --rate '" + v + "' (expected an integer from 1000 to 96000)");
-            }
+            o.rate = parse_rate(value());
         } else if (arg == "--bits") {
             const std::string& v = value();
             if (v == "6") {
@@ -141,6 +147,69 @@ EncodeOptions parse_encode(std::span<const std::string> args) {
     return o;
 }
 
+RenderOptions parse_render(std::span<const std::string> args) {
+    RenderOptions o;
+    bool have_input = false;
+    bool have_output = false;
+    bool have_ref_start = false;
+
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& arg = args[i];
+
+        const auto value = [&]() -> const std::string& {
+            if (i + 1 >= args.size()) {
+                throw UsageError("missing value for " + arg);
+            }
+            return args[++i];
+        };
+
+        if (arg == "-o" || arg == "--output") {
+            const std::string& v = value();
+            if (v == "-") {
+                throw UsageError("render cannot write the WAV to stdout (give -o <file.wav>)");
+            }
+            have_output = true;
+            o.output = path_from_utf8(v);
+        } else if (arg == "--rate") {
+            o.rate = parse_rate(value());
+        } else if (arg == "--duration") {
+            const std::string& v = value();
+            double seconds = 0.0;
+            if (!parse_double(v, seconds) || seconds <= 0.0) {
+                throw UsageError("invalid --duration '" + v + "' (expected seconds, more than 0)");
+            }
+            o.duration = seconds;
+        } else if (arg == "--ref") {
+            o.ref = path_from_utf8(value());
+        } else if (arg == "--ref-start") {
+            const std::string& v = value();
+            if (!parse_double(v, o.ref_start) || o.ref_start < 0.0) {
+                throw UsageError("invalid --ref-start '" + v + "' (expected seconds, 0 or more)");
+            }
+            have_ref_start = true;
+        } else if (arg.size() > 1 && arg[0] == '-') {
+            throw UsageError("unknown option '" + arg + "'");
+        } else {
+            if (have_input) {
+                throw UsageError("render takes exactly one expression file");
+            }
+            have_input = true;
+            o.input = path_from_utf8(arg);
+        }
+    }
+
+    if (!have_input) {
+        throw UsageError("render needs an expression file");
+    }
+    if (!have_output) {
+        throw UsageError("render needs -o <file.wav>");
+    }
+    if (have_ref_start && !o.ref) {
+        throw UsageError("--ref-start needs --ref");
+    }
+    return o;
+}
+
 }  // namespace
 
 Command parse_args(std::span<const std::string> args) {
@@ -157,6 +226,9 @@ Command parse_args(std::span<const std::string> args) {
     if (command == "encode") {
         return parse_encode(args.subspan(1));
     }
+    if (command == "render") {
+        return parse_render(args.subspan(1));
+    }
     throw UsageError("unknown command '" + command + "'");
 }
 
@@ -166,7 +238,10 @@ std::string usage_text() {
            "  wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]\n"
            "                  [--dialect js|c] [--start SEC] [--duration SEC] [--loop]\n"
            "                  [--dither none|tpdf] [--normalize]\n"
+           "  wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration SEC]\n"
+           "                  [--ref <input>] [--ref-start SEC]\n"
            "\n"
+           "encode:\n"
            "  <input>      WAV, MP3 or FLAC file\n"
            "  -o <file>    where to write the expression ('-o -' writes it to stdout)\n"
            "  --rate       output sample rate in Hz, 1000..96000 (default 8000)\n"
@@ -177,7 +252,16 @@ std::string usage_text() {
            "  --duration   length in seconds (default: to the end)\n"
            "  --loop       repeat forever instead of going silent after the last sample\n"
            "  --dither     none (default) or tpdf\n"
-           "  --normalize  scale the audio so that its peak is full scale before quantizing\n";
+           "  --normalize  scale the audio so that its peak is full scale before quantizing\n"
+           "\n"
+           "render (evaluates an expression written by encode and writes 8-bit mono WAV):\n"
+           "  -o <file>    where to write the WAV\n"
+           "  --rate       sample rate the expression is played at (same value as encode --rate)\n"
+           "  --duration   length in seconds (default: N of the top-level t<N guard, or the\n"
+           "               length of --ref)\n"
+           "  --ref        original audio; prints the SNR against it\n"
+           "  --ref-start  where the expression starts in --ref, in seconds (same value as\n"
+           "               encode --start)\n";
 }
 
 }  // namespace w2b
