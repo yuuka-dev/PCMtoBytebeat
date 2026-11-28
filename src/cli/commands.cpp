@@ -51,6 +51,10 @@ void write_expression(const EncodeOptions& options, const std::string& expr, std
     if (options.to_stdout) {
         out << expr;
         out.flush();
+        if (!out) {
+            // 閉じたパイプや満杯のディスクなど．書けていないのに成功扱いにしない．
+            throw std::runtime_error("cannot write the expression to stdout");
+        }
         return;
     }
     // 改行を変換させないためバイナリで開く．末尾に改行は付けない（ファイルサイズ = 式のバイト数）．

@@ -300,6 +300,22 @@ TEST_CASE("C8: 出力先に書けなければ 1 行のエラー") {
     CHECK(line_count(r.err) == 1);
 }
 
+TEST_CASE("C8b: stdout に書けなければ成功扱いにしない") {
+    fx::TempDir dir;
+    EncodeOptions o;
+    o.input = make_sine_wav(dir);
+    o.to_stdout = true;
+    std::ostringstream out;
+    out.setstate(std::ios::badbit);  // 閉じたパイプや満杯のディスクに相当
+    std::ostringstream err;
+
+    const int code = run_encode(o, out, err);
+
+    CHECK(code == 1);
+    CHECK(err.str().rfind("error:", 0) == 0);
+    CHECK(line_count(err.str()) == 1);
+}
+
 TEST_CASE("C9: 8000 Hz 以外ではプレイヤー側の設定を促す") {
     fx::TempDir dir;
     EncodeOptions o;
