@@ -37,7 +37,8 @@ PatternSet compress_patterns(std::span<const std::vector<std::uint8_t>> tracks, 
                              std::size_t max_patterns = kMaxPatterns);
 
 // 辞書と並び順から，トラックごとの値の列（先頭 steps 個）に戻す．
-// 並び順が辞書に無いパターンを指す，steps が並び順より長い場合は std::invalid_argument．
+// 並び順が辞書に無いパターンを指す，steps が並び順より長い，辞書に値にならない文字がある場合は
+// std::invalid_argument．
 std::vector<std::vector<std::uint8_t>> expand_patterns(const PatternSet& set, std::size_t steps);
 
 }  // namespace w2b::distill

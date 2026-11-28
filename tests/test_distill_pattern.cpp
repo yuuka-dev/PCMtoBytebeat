@@ -158,6 +158,9 @@ TEST_CASE("PT4: 不正な入力は例外") {
     broken.orders[0] = "$";  // 辞書に無いパターン
     CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
     broken.orders[0] = "#";
+    broken.patterns[2] = ' ';  // 値にならない文字（35 未満）
+    CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
+    broken.patterns[2] = '#';
     broken.patterns.pop_back();  // 8 の倍数でない
     CHECK_THROWS_AS(expand_patterns(broken, 8), std::invalid_argument);
 }

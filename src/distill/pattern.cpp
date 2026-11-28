@@ -132,7 +132,11 @@ std::vector<std::vector<std::uint8_t>> expand_patterns(const PatternSet& set, st
                 throw std::invalid_argument("expand_patterns: the order refers to a missing pattern");
             }
             const char ch = set.patterns[static_cast<std::size_t>(pattern) * kBlock + i % kBlock];
-            track[i] = static_cast<std::uint8_t>(static_cast<unsigned char>(ch) - kValueBase);
+            const int value = static_cast<unsigned char>(ch) - kValueBase;
+            if (value < 0 || value > kMaxPatternValue) {
+                throw std::invalid_argument("expand_patterns: the dictionary contains an invalid character");
+            }
+            track[i] = static_cast<std::uint8_t>(value);
         }
         tracks.push_back(std::move(track));
     }
