@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "distill/score.hpp"
+
 namespace w2b::distill {
 
 // パターン番号は並び順の 1 文字で表すので，辞書 1 つに入るのは 92 パターンまで（文字コード 35〜126）．
@@ -21,7 +23,7 @@ struct PatternSet {
     int tolerance = 0;                // 実際に使った許容誤差（1 ブロックの中で違ってよいステップ数）
     std::size_t changed = 0;          // 近いパターンにまとめたことで値が変わったステップ数
 
-    std::size_t pattern_count() const { return patterns.size() / 8; }
+    std::size_t pattern_count() const { return patterns.size() / static_cast<std::size_t>(kPatternSteps); }
 };
 
 // tracks（長さはすべて同じで 1 以上）を 8 ステップのブロックに切り，辞書にまとめる．

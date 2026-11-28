@@ -54,7 +54,7 @@ struct Song {
 // 音程テーブル．位相は 1 周期 = 2^cycle_bits で，音 n の増分は increments[n % 12] << (n / 12)．
 struct Tuning {
     int cycle_bits = 0;
-    std::array<std::uint8_t, 12> increments{};  // 32〜126（そのまま印字可能 ASCII になる）
+    std::array<std::uint8_t, 12> increments{};  // 34〜126（そのまま印字可能 ASCII になる）
 };
 
 // rate に合わせた音程テーブル．rate が kMinRate〜kMaxRate の外なら std::invalid_argument．
@@ -82,6 +82,7 @@ std::size_t step_count(const Song& song);
 class ReferenceSynth {
 public:
     explicit ReferenceSynth(const Song& song);
+    ReferenceSynth(Song&&) = delete;  // 一時オブジェクトへの参照を持たせない
 
     // 時刻 t の出力バイト．loop が false なら，最後のステップの後は 128．
     std::uint8_t byte(std::uint64_t t, bool loop) const;

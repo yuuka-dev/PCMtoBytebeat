@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "beat/emit.hpp"
 #include "beat/ir.hpp"
@@ -36,6 +37,86 @@ std::size_t differences(const Song& a, const Song& b) {
 bool same_song(const Song& a, const Song& b) {
     return a.rate == b.rate && a.tick == b.tick && a.noise.size() == b.noise.size() && differences(a, b) == 0;
 }
+
+// IR を整数で評価しながら，「C の int で計算しても JS と同じ値になる範囲」に収まっているかを調べる．
+//   - どの途中の値も int に収まる（C の符号付きオーバーフローは未定義動作）．
+//   - `/` `%` `<<` `>>` の左辺は 0 以上，`/` `%` の右辺は正，シフト量は 0〜31（負数では JS と C で結果が違う）．
+//   - テーブルは範囲内だけを引く．
+// 評価器（ir::eval）は JS 意味論なので，往復テストだけでは c 方言でのずれを検出できない．
+class CRangeChecker {
+public:
+    explicit CRangeChecker(const w2b::ir::Program& program) : program_(program) {}
+
+    std::int64_t run(std::int64_t t) { return eval(program_.root.get(), t); }
+    const std::string& problem() const { return problem_; }
+
+private:
+    std::int64_t in_int(std::int64_t v, const char* what) {
+        if (v < -2147483648LL || v > 2147483647LL) {
+            fail(what);
+        }
+        return v;
+    }
+    void fail(const char* what) {
+        if (problem_.empty()) {
+            problem_ = what;
+        }
+    }
+
+    std::int64_t eval(const w2b::ir::Node* n, std::int64_t t) {
+        using w2b::ir::Op;
+        if (n->op == Op::Const) {
+            return in_int(static_cast<std::int64_t>(n->value), "constant does not fit in int");
+        }
+        if (n->op == Op::T) {
+            return t;
+        }
+        if (n->op == Op::Cond) {
+            // C と JS のどちらも，選ばれなかった側は評価しない．
+            return eval(n->a.get(), t) != 0 ? eval(n->b.get(), t) : eval(n->c.get(), t);
+        }
+        const std::int64_t a = eval(n->a.get(), t);
+        if (n->op == Op::Index) {
+            const std::string& table = program_.tables.at(n->table);
+            if (a < 0 || a >= static_cast<std::int64_t>(table.size())) {
+                fail("table index is out of range");
+                return 0;
+            }
+            return static_cast<unsigned char>(table[static_cast<std::size_t>(a)]);
+        }
+        const std::int64_t b = eval(n->b.get(), t);
+        switch (n->op) {
+            case Op::Add:
+                return in_int(a + b, "+ overflows int");
+            case Op::Sub:
+                return in_int(a - b, "- overflows int");
+            case Op::Mul:
+                return in_int(a * b, "* overflows int");
+            case Op::Lt:
+                return (a < b) ? 1 : 0;
+            case Op::IDiv:
+            case Op::Mod:
+                if (a < 0 || b <= 0) {
+                    fail("/ or % with a negative operand or a non-positive divisor");
+                    return 0;
+                }
+                return (n->op == Op::IDiv) ? a / b : a % b;
+            case Op::Shl:
+            case Op::Shr:
+                if (a < 0 || b < 0 || b > 31) {
+                    fail("shift of a negative value or by an amount outside 0..31");
+                    return 0;
+                }
+                return (n->op == Op::Shl) ? in_int(a << b, "<< overflows int") : a >> b;
+            default:
+                fail("unexpected node");
+                return 0;
+        }
+    }
+
+    const w2b::ir::Program& program_;
+    std::string problem_;
+};
 
 }  // namespace
 
@@ -197,6 +278,115 @@ TEST_CASE("SY7: 休符の位置だけが違うブロックは，同じ音程パ�
     CHECK(d.notes[0].pattern_count() == 1);
     CHECK(same_song(d.song, song));
     CHECK(first_mismatch(d.program, song, false) == std::nullopt);
+}
+
+TEST_CASE("SY7: 1 ステップだけ違うブロックを許容誤差 1 でまとめると，変わるのはその 1 ステップ") {
+    Song song = dfx::empty_song(16, 100);
+    for (auto& step : song.pitched[0]) {
+        step = Step{40, 2};
+    }
+    song.pitched[0][11] = Step{45, 2};
+
+    const Distilled exact = build_synth_program(song, 0, false);
+    CHECK(exact.changed == 0);
+    CHECK(exact.notes[0].pattern_count() == 2);
+
+    const Distilled merged = build_synth_program(song, 1, false);
+    CHECK(merged.changed == 1);
+    CHECK(merged.notes[0].pattern_count() == 1);
+    CHECK(merged.song.pitched[0][11] == Step{40, 2});
+    CHECK(first_mismatch(merged.program, merged.song, false) == std::nullopt);
+}
+
+TEST_CASE("SY9: ほかのサンプルレートでも，式は全 t で参照シンセと一致する") {
+    struct Case {
+        std::uint32_t rate;
+        std::uint32_t tick;  // 64 ステップで位相の 1 周期（2^cycle_bits サンプル）を超える長さ
+        int cycle_bits;
+    };
+    // 7950 Hz は音程テーブルに `"`（34）が入る（エスケープの確認を兼ねる）．
+    for (const Case& c : {Case{4000, 70, 12}, Case{7950, 70, 12}, Case{11025, 150, 13}, Case{48000, 520, 15}}) {
+        CAPTURE(c.rate);
+        const Tuning tuning = make_tuning(c.rate);
+        REQUIRE(tuning.cycle_bits == c.cycle_bits);
+        REQUIRE(std::uint64_t{c.tick} * 64 > (std::uint64_t{1} << c.cycle_bits));
+        if (c.rate == 7950) {
+            REQUIRE(tuning.increments[0] == 34);
+        }
+        const Song song = dfx::fixture_song(c.tick, c.rate);
+
+        for (const bool loop : {false, true}) {
+            CAPTURE(loop);
+            const Distilled d = build_synth_program(song, 0, loop);
+            CHECK(first_mismatch(d.program, song, loop) == std::nullopt);
+        }
+        // テキストにして読み直しても同じ（c 方言）．
+        const Distilled d = build_synth_program(song, 0, true);
+        const w2b::ir::Program parsed = w2b::parse_expression(w2b::emit(d.program, w2b::Dialect::C));
+        const ReferenceSynth synth(song);
+        for (std::uint64_t t = 0; t < synth.total_samples() + 500; t += 13) {
+            REQUIRE(w2b::ir::output_byte(w2b::ir::eval(parsed, static_cast<double>(t))) == synth.byte(t, true));
+        }
+    }
+}
+
+TEST_CASE("SY10: 範囲の検査そのものが働いている（C でずれる式を検出する）") {
+    using namespace w2b::ir;
+    const auto problem_of = [](NodePtr root, std::int64_t t_value) {
+        Program program;
+        program.tables.push_back("abc");
+        program.root = std::move(root);
+        CRangeChecker checker(program);
+        checker.run(t_value);
+        return checker.problem();
+    };
+
+    CHECK(problem_of(add(mul(t(), constant(3)), constant(1)), 1000) == "");
+    CHECK(problem_of(shr(sub(constant(1), constant(2)), constant(1)), 0) != "");     // 負数の >>
+    CHECK(problem_of(shl(t(), constant(32)), 1) != "");                              // シフト量 32
+    CHECK(problem_of(shl(t(), constant(4)), 1 << 28) != "");                         // << で int を超える
+    CHECK(problem_of(mul(t(), constant(126)), 2147483647) != "");                    // * で int を超える
+    CHECK(problem_of(mod(sub(t(), constant(5)), constant(3)), 0) != "");             // 負数の %
+    CHECK(problem_of(index(0, t()), 3) != "");                                       // 範囲外の添字
+    CHECK(problem_of(cond(lt(t(), constant(3)), index(0, t()), constant(128)), 3) == "");  // ガードの内側は評価しない
+}
+
+TEST_CASE("SY10: 式の途中の値は，C の int で計算しても同じになる範囲に収まる（t が大きい所も）") {
+    for (const std::uint32_t rate : {4000u, 8000u, 48000u}) {
+        Song song = dfx::random_song(184, 211, 99);
+        song.rate = rate;
+        const ReferenceSynth synth(song);
+        const std::uint64_t total = synth.total_samples();  // 38824
+
+        for (const bool loop : {false, true}) {
+            CAPTURE(rate);
+            CAPTURE(loop);
+            const Distilled d = build_synth_program(song, 0, loop);
+            REQUIRE(same_song(d.song, song));
+            CRangeChecker checker(d.program);
+
+            const auto check = [&](std::uint64_t t) {
+                const std::int64_t value = checker.run(static_cast<std::int64_t>(t));
+                const auto byte = static_cast<std::uint8_t>(value & 255);
+                // 整数での評価，JS 意味論の評価器，参照シンセの 3 つが同じ値．
+                return byte == synth.byte(t, loop) &&
+                       byte == w2b::ir::output_byte(w2b::ir::eval(d.program, static_cast<double>(t)));
+            };
+
+            bool all_equal = true;
+            for (std::uint64_t t = 0; t < total + 300; t += 5) {
+                all_equal = all_equal && check(t);
+            }
+            // t の保証範囲（2^31 未満）の上のほう．
+            for (const std::uint64_t start : {std::uint64_t{1} << 30, (std::uint64_t{1} << 31) - 3000}) {
+                for (std::uint64_t t = start; t < start + 3000; ++t) {
+                    all_equal = all_equal && check(t);
+                }
+            }
+            CHECK(all_equal);
+            CHECK(checker.problem() == "");
+        }
+    }
 }
 
 TEST_CASE("SY8: 壊れた楽譜・不正な許容誤差は例外") {

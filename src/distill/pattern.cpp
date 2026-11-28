@@ -4,8 +4,7 @@
 #include <array>
 #include <optional>
 #include <stdexcept>
-
-#include "distill/score.hpp"
+#include <utility>
 
 namespace w2b::distill {
 

@@ -72,7 +72,7 @@ TEST_CASE("SC2: ほかのサンプルレートでも，増分は印字可能で�
         CHECK(tuning.cycle_bits >= 6);
         CHECK(tuning.cycle_bits <= 15);
         for (const std::uint8_t inc : tuning.increments) {
-            CHECK(inc >= 32);
+            CHECK(inc >= 34);
             CHECK(inc <= 126);
         }
         for (int note = 0; note < kNoteCount; ++note) {
@@ -340,5 +340,6 @@ TEST_CASE("SC7: 壊れた楽譜は例外") {
         Song song = empty_song(3, 1u << 30);  // tick × ステップ数が 2^31 以上
         CHECK_THROWS_AS(step_count(song), std::invalid_argument);
     }
-    CHECK_THROWS_AS(ReferenceSynth(Song{}), std::invalid_argument);
+    const Song broken;
+    CHECK_THROWS_AS(ReferenceSynth{broken}, std::invalid_argument);
 }
