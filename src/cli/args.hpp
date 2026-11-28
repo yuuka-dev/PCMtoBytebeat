@@ -58,7 +58,14 @@ struct DistillOptions {
     int tolerance = 0;               // パターンをまとめるときの許容誤差（0〜8）
 };
 
-using Command = std::variant<HelpOptions, InfoOptions, EncodeOptions, RenderOptions, DistillOptions>;
+// CUI メニューを開く．
+struct MenuOptions {
+    std::optional<std::string> input;  // 入力ファイルの欄に最初から入れておくパス（UTF-8）
+    bool implicit = false;             // `menu` と書かずに開いた（引数なし，またはファイル 1 つだけ）
+};
+
+using Command =
+    std::variant<HelpOptions, InfoOptions, EncodeOptions, RenderOptions, DistillOptions, MenuOptions>;
 
 // 引数の誤り．メッセージは 1 行．
 class UsageError : public std::runtime_error {
@@ -67,6 +74,7 @@ public:
 };
 
 // args は argv[0] を除いた引数（UTF-8）．誤りがあれば UsageError．
+//   引数なし，`menu [file]`，サブコマンドでない引数 1 つ（ファイルとみなす）は MenuOptions になる．
 Command parse_args(std::span<const std::string> args);
 
 // 使い方の説明（複数行）．

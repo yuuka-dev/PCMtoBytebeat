@@ -41,6 +41,7 @@ CMakeLists.txt
 src/
   main.cpp              エントリポイント（引数の受け取りとサブコマンド分岐のみ）
   cli/args.*            引数解析（テストできるよう main.cpp から分離）
+  cli/menu.*            CUI メニュー。フォーム → 引数の列 → parse_args → run_*（決定事項は `docs/plan-menu.md`）
   cli/commands.*        info / encode / render / distill の実体。各モジュールをつなぐだけ
   audio/decode.*        dr_libs ラッパ。出力は float モノラル + サンプルレート
   audio/resample.*      windowed-sinc リサンプラ
@@ -54,6 +55,9 @@ src/
   encode/table.*        Phase 1
   render/render.*       Phase 2。IR を評価して出力バイト列にする
   audio/fft.*           基数 2 の FFT、ハン窓をかけた振幅スペクトル
+  tui/list_view.*       メニューの画面の部品（項目の一覧と編集。端末に触らない純粋なロジック）
+  tui/terminal.*        端末のキー入力と描画（Windows はコンソール API、ほかは termios。自動テスト対象外）
+  tui/text.*, key.hpp   UTF-8 の表示幅など、キーの型
   distill/score.*       Phase 3。楽譜の型、音程テーブル、参照シンセ
   distill/pattern.*     8 ステップ単位のパターン辞書
   distill/synth.*       楽譜 → IR。IR と参照シンセの照合
@@ -96,6 +100,7 @@ wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration 秒] [--ref <�
 wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start 秒] [--duration 秒]
                 [--bpm テンポ] [--loop] [--detect-loop] [--tolerance 0..8]
 ```
+- 引数なし、`wav2beat <file>`、`wav2beat menu [file]` は CUI メニューを開く（標準入出力が端末のときだけ。そうでなければ引数エラー）。
 - 式は `-o` のファイルへ（`-o -` で stdout）。それ以外の情報（モード、サンプルレート、式のバイト数、秒数）は stderr へ。
 - 式が 1 MB を超えたら stderr に警告を出す（プレイヤーの URL 共有が壊れる可能性。上限値は未検証なので断定しない）。
 - 目安：8000 Hz・6bit で約 8 KB/秒。

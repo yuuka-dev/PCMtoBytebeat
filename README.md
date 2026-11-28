@@ -43,6 +43,7 @@ t<32000?"CCDDEFFGGFFEEDDCCBA@><:876679<@EJNRUVVUSQNKHFDCA?=;
 - `--start` / `--duration` での切り出し，`--loop`，TPDF ディザ
 - `--normalize`：量子化の前にピークをフルスケールに合わせる（音量の小さい音源でノイズが減る）
 - `render`：式テキストを読んで 8bit の WAV に書き戻す．元音源を渡すと SNR を表示する
+- CUI メニュー：引数なしで起動すると，矢印キーで機能と設定を選んで実行できる
 - `distill`：音声を採譜して，3 声（矩形波 2 + 三角波）+ ノイズの短い式にする（近似．元の音色は再現しない）
 
 ## 技術スタック
@@ -162,9 +163,32 @@ ctest --test-dir build --output-on-failure
 
 **ライブデモ**：なし（CLI のため）．出力した式は [Dollchan Bytebeat Composer](https://dollchan.net/bytebeat/) に貼って再生する．
 
+### メニューで使う
+
+引数なしで起動すると，メニューが開く．exe に音声ファイルをドラッグ & ドロップしても開く（そのファイルが入力に入る）．
+
+```
+wav2beat - 音声を Bytebeat の式にする
+
+> 短い式にする（distill．チップチューン風の近似）
+  忠実な式にする（encode．波形をそのまま詰める．長い）
+  式を WAV に書き戻す（render）
+  音声ファイルの情報を見る（info）
+  終了
+
+↑↓: 選ぶ  Enter: 決定  Esc: 終了
+```
+
+- 機能を選ぶと設定の画面になる．↑↓ で項目を選び，Enter で編集・切り替え，「実行」で動かす．
+- 入力ファイルの欄では，そのままパスを打つか，ファイルを端末にドロップする．出力ファイルの名前は自動で入る（変えてもよい）．
+- 画面の下に「同じことをするコマンド」が出るので，コマンドラインでの書き方もそこで分かる．
+- 開き方は 3 つ：`wav2beat`（引数なし），`wav2beat <ファイル>`，`wav2beat menu [ファイル]`．
+- パイプや CI など，端末でない所から引数なしで呼んだ場合は，メニューを開かずにエラーで終わる．
+
 ### 使い方
 
 ```
+wav2beat                              （メニューを開く）
 wav2beat info   <input>
 wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
                 [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf]
