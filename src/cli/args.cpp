@@ -300,7 +300,7 @@ DistillOptions parse_distill(std::span<const std::string> args) {
 
 Command parse_args(std::span<const std::string> args) {
     if (args.empty()) {
-        throw UsageError("no command given");
+        return MenuOptions{std::nullopt, true};
     }
     const std::string& command = args[0];
     if (command == "--help" || command == "-h" || command == "help") {
@@ -318,11 +318,26 @@ Command parse_args(std::span<const std::string> args) {
     if (command == "distill") {
         return parse_distill(args.subspan(1));
     }
+    if (command == "menu") {
+        if (args.size() > 2) {
+            throw UsageError("menu takes at most one file");
+        }
+        MenuOptions o;
+        if (args.size() == 2) {
+            o.input = args[1];
+        }
+        return o;
+    }
+    // サブコマンドでない引数が 1 つだけなら，ファイルとみなしてメニューを開く（exe にファイルをドロップしたとき）．
+    if (args.size() == 1 && !command.empty() && command[0] != '-') {
+        return MenuOptions{command, true};
+    }
     throw UsageError("unknown command '" + command + "'");
 }
 
 std::string usage_text() {
     return "usage:\n"
+           "  wav2beat                      open the interactive menu (also: wav2beat <file>, wav2beat menu [file])\n"
            "  wav2beat info   <input>\n"
            "  wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]\n"
            "                  [--dialect js|c] [--start SEC] [--duration SEC] [--loop]\n"

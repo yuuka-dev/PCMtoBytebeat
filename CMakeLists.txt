@@ -48,8 +48,12 @@ add_library(wav2beat_core STATIC
   src/beat/parse.cpp
   src/encode/table.cpp
   src/render/render.cpp
+  src/tui/list_view.cpp
+  src/tui/terminal.cpp
+  src/tui/text.cpp
   src/cli/args.cpp
   src/cli/commands.cpp
+  src/cli/menu.cpp
 )
 target_include_directories(wav2beat_core PUBLIC src)
 target_link_libraries(wav2beat_core PRIVATE w2b_dr_libs)
@@ -86,6 +90,8 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_table.cpp
     tests/test_render.cpp
     tests/test_cli.cpp
+    tests/test_menu.cpp
+    tests/test_tui.cpp
   )
   target_include_directories(wav2beat_tests PRIVATE tests)
   target_include_directories(wav2beat_tests SYSTEM PRIVATE third_party/doctest)
