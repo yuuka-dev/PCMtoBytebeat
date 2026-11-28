@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "distill/spectrum.hpp"
@@ -107,6 +108,23 @@ void subtract_note(StepSpectrum& spectrum, double frequency, double nyquist, con
             spectrum.amplitude[k] *= remain;
         }
     }
+}
+
+// 鳴っているステップだけで見た p 分位点：最大値の floor_ratio 倍に満たない値（無音や，ごく小さい揺れ）は数えない．
+// 曲の大半が無音でも，鳴っている所の大きさが基準になるようにするためのもの．すべて 0 なら 0．
+double percentile(std::vector<double> values, double p);
+double sounding_percentile(const std::vector<double>& values, double p, double floor_ratio) {
+    double largest = 0.0;
+    for (const double v : values) {
+        largest = std::max(largest, v);
+    }
+    std::vector<double> sounding;
+    for (const double v : values) {
+        if (v > 0.0 && v >= floor_ratio * largest) {
+            sounding.push_back(v);
+        }
+    }
+    return percentile(std::move(sounding), p);
 }
 
 // 値の列の p 分位点（0..1）．空なら 0．
@@ -324,8 +342,9 @@ Song transcribe(std::span<const float> audio, std::uint32_t rate, const Grid& gr
         strongest[s] = std::max(frames[s].bass.strength, frames[s].upper[0].strength);
         totals[s] = frames[s].total_energy;
     }
-    const double reference = percentile(strongest, kReferencePercentile);
-    const double total_reference = percentile(totals, kReferencePercentile);
+    // 無音のステップは基準に数えない（数えると，曲の 9 割が無音のときに基準が 0 になり，全部が休符になる）．
+    const double reference = sounding_percentile(strongest, kReferencePercentile, 0.05);
+    const double total_reference = sounding_percentile(totals, kReferencePercentile, 0.0025);
 
     Song song;
     song.rate = rate;

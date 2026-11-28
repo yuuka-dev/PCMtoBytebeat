@@ -290,6 +290,40 @@ TEST_CASE("DC4: --detect-loop は繰り返しを見つけて 1 周分だけを�
     CHECK(contains(r2.err, "loop: off\n"));
 }
 
+TEST_CASE("DC8: 44100 Hz の入力（リサンプルあり）と --tolerance") {
+    const fx::TempDir dir;
+    // 8000 Hz で作った曲を，サンプルを 5 回ずつ並べて 40000 Hz の WAV にする（中身は同じ曲）．
+    const std::vector<float> base = dfx::render_clean(dfx::fixture_song(kTick));
+    std::vector<float> wide;
+    wide.reserve(base.size() * 5);
+    for (const float v : base) {
+        wide.insert(wide.end(), 5, v);
+    }
+    const auto path = dir.path() / "song40k.wav";
+    fx::write_wav_pcm16(path, fx::to_pcm16(wide), 40000, 1);
+
+    DistillOptions o;
+    o.input = path;
+    o.output = dir.path() / "o.txt";
+    o.bpm = 120.0;
+    o.tolerance = 2;
+
+    const Result r = distill(o);
+
+    REQUIRE(r.code == 0);
+    CHECK(contains(r.err, "sample rate: 8000 Hz, tempo: 120.00 BPM, tick: 1000 samples, steps: "));
+    CHECK(contains(r.err, "verify: ok"));
+    const w2b::ir::Program program = w2b::parse_expression(read_file(o.output));
+    const auto length = w2b::guarded_length(program);
+    REQUIRE(length.has_value());
+    // 許容誤差 2 でまとめても，鳴らして採譜し直した楽譜は元の曲から大きくは外れない．
+    const Song again = transcribe(play(program, *length), 8000, Grid{static_cast<double>(kTick), 0.0});
+    const Accuracy a = accuracy(dfx::fixture_song(kTick), again);
+    CHECK(a.upper >= 0.6);
+    CHECK(a.bass >= 0.6);
+    MESSAGE("DC8: upper " << a.upper << ", bass " << a.bass);
+}
+
 TEST_CASE("DC6: distill の失敗は終了コード 1 で 1 行") {
     const fx::TempDir dir;
     const auto wav = make_song_wav(dir, 1);

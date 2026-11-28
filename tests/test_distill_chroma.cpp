@@ -11,6 +11,7 @@
 #include "distill/chroma.hpp"
 #include "distill/loop.hpp"
 #include "distill/score.hpp"
+#include "distill/synth.hpp"
 #include "distill_fixtures.hpp"
 
 using namespace w2b::distill;
@@ -157,6 +158,18 @@ TEST_CASE("LP1: 1 割のステップが違っていても見つかる") {
     CHECK(loop->steps == 24);
     CHECK(loop->mismatch > 0.0);
     CHECK(loop->mismatch <= kMaxLoopMismatch);
+}
+
+TEST_CASE("LP1: 周期が 8 の倍数でなくても，1 周分をループの式にできる") {
+    const Song song = repeat(dense_random_song(20, 11), 3);
+
+    const auto loop = find_loop(song);
+
+    REQUIRE(loop.has_value());
+    CHECK(loop->steps == 20);
+    const Song cut = first_steps(song, loop->steps);
+    const Distilled d = build_synth_program(cut, 0, true);
+    CHECK(first_mismatch(d.program, cut, true) == std::nullopt);
 }
 
 TEST_CASE("LP2: 繰り返しのない楽譜・短い楽譜・無音の楽譜では見つからない") {

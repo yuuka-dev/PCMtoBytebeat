@@ -320,9 +320,9 @@ int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& 
         }
 
         const std::string expr = emit(distilled.program, options.dialect);
-        write_expression(options.to_stdout, options.output, expr, out);
-
+        // 式を書き出す前に計算しておく（ここで失敗したら，式を書いてから失敗扱いにならないように）．
         const distill::ChromaMatch chroma = distill::chroma_match(resampled, tempo.grid, distilled.song, loop);
+        write_expression(options.to_stdout, options.output, expr, out);
         const std::size_t steps = distilled.song.noise.size();
         const double seconds = static_cast<double>(steps) * distilled.song.tick / options.rate;
         const double elapsed =
@@ -363,7 +363,7 @@ int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& 
                 << " steps)\n";
         }
         err << "time: " << fixed_text(elapsed, 1, false) << " s\n"
-            << "note: this is an approximation; tuning error is at most " << fixed_text(worst_cents, 0, false)
+            << "note: this is an approximation; tuning error is at most " << fixed_text(std::ceil(worst_cents), 0, false)
             << " cents\n";
         if (options.rate != 8000) {
             err << "note: set the player's sample rate to " << options.rate << " Hz\n";

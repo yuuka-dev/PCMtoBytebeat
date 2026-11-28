@@ -298,6 +298,45 @@ TEST_CASE("TR6: 無音は全休符，ステップ 1 つ分に満たない入力�
     CHECK_THROWS_AS(transcribe(silence, 100, kGrid), std::runtime_error);
 }
 
+TEST_CASE("TR9: ほとんどが無音の入力でも，鳴っている所は採譜される") {
+    // 64 ステップのうち，先頭の 4 ステップだけ旋律が鳴る（鳴っているのは全体の 1 割未満）．
+    Song song = dfx::empty_song(64, kTick);
+    for (std::size_t s = 0; s < 4; ++s) {
+        song.pitched[0][s] = Step{static_cast<std::uint8_t>(36 + s), 3};
+    }
+
+    const Song got = transcribe(render(song), 8000, kGrid);
+
+    REQUIRE(got.noise.size() == 64);
+    for (std::size_t s = 0; s < 4; ++s) {
+        CAPTURE(s);
+        CHECK(got.pitched[0][s].level > 0);
+        CHECK(got.pitched[0][s].note == 36 + static_cast<int>(s));
+    }
+    for (std::size_t s = 5; s < 64; ++s) {
+        CHECK(got.pitched[0][s].level == 0);
+    }
+}
+
+TEST_CASE("TR10: 極端に短いステップ・少ないステップ数・両端のサンプルレートでも壊れない") {
+    for (const std::uint32_t rate : {4000u, 8000u, 48000u}) {
+        for (const double tick : {16.0, 17.5, 40.0}) {
+            for (const std::size_t steps : {std::size_t{1}, std::size_t{2}, std::size_t{9}}) {
+                CAPTURE(rate);
+                CAPTURE(tick);
+                CAPTURE(steps);
+                const std::size_t n = static_cast<std::size_t>(tick * static_cast<double>(steps)) + 3;
+                const std::vector<float> audio = fx::sine(440.0, 0.5, rate, n);
+
+                const Song got = transcribe(audio, rate, Grid{tick, 0.0});
+
+                CHECK(got.noise.size() == steps);
+                CHECK(step_count(got) == steps);  // そのまま式にできる形
+            }
+        }
+    }
+}
+
 TEST_CASE("TR7: 格子の位置（offset）と小数の tick に合わせて区切る") {
     const Song song = dfx::fixture_song(kTick);
     const std::vector<float> audio = render(song);
