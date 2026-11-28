@@ -214,11 +214,12 @@ TEST_CASE("T8: 式テキストのゴールデン") {
         CHECK(emit(build_table_program(eight, 8, true), Dialect::Js) ==
               "s=\"#+&b\",s.charCodeAt(t%3+(t%3/3|0))*64+s.charCodeAt(t%3+(t%3/3|0)+1)-2275>>4-t%3%3*2");
     }
-    SUBCASE("c 方言：データが ??= の並びになる場合") {
+    SUBCASE("c 方言：データがトライグラフの並び（? ? =）になる場合") {
         // コード 28, 28, 26 は文字 '?', '?', '='
+        // 期待値の js 側は，このソース自体がトライグラフを含まないよう \? で書く（\? は ? と同じ文字）．
         const std::vector<std::uint8_t> trigraph = {28, 28, 26};
         CHECK(emit(build_table_program(trigraph, 6, false), Dialect::C) == "t<3?\"?\\?=\"[t]-35<<2:128");
-        CHECK(emit(build_table_program(trigraph, 6, false), Dialect::Js) == "t<3?\"??=\".charCodeAt(t)-35<<2:128");
+        CHECK(emit(build_table_program(trigraph, 6, false), Dialect::Js) == "t<3?\"?\?=\".charCodeAt(t)-35<<2:128");
     }
 }
 

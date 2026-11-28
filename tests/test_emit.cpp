@@ -94,15 +94,18 @@ TEST_CASE("E3: c は印字可能 95 文字すべてを往復できる") {
 }
 
 TEST_CASE("E4: c ではトライグラフになる並びを作らない") {
-    std::vector<std::string> tables = {"???", "a??", "????=", "??", "?a?"};
+    // このテストのソース自体がトライグラフを含まないよう，連続する ? は \? で書く
+    // （GCC / Clang は -Wtrigraphs で警告する．\? は ? と同じ文字）．
+    const std::string qq = "?\?";
+    std::vector<std::string> tables = {qq + "?", "a" + qq, qq + qq + "=", qq, "?a?"};
     for (const char ch : std::string("=(/)'<!>-")) {
-        tables.push_back(std::string("a??") + ch + "b");
+        tables.push_back("a" + qq + ch + "b");
     }
 
     for (const std::string& table : tables) {
         CAPTURE(table);
         const std::string literal = literal_of(table, Dialect::C);
-        CHECK(literal.find("??") == std::string::npos);
+        CHECK(literal.find(qq) == std::string::npos);
         CHECK(fx::unescape_c(literal) == table);
     }
 
@@ -110,7 +113,7 @@ TEST_CASE("E4: c ではトライグラフになる並びを作らない") {
         CHECK(literal_of("?a?", Dialect::C) == "?a?");
     }
     SUBCASE("js では ? をエスケープしない") {
-        CHECK(literal_of("a??=b", Dialect::Js) == "a??=b");
+        CHECK(literal_of("a" + qq + "=b", Dialect::Js) == "a" + qq + "=b");
     }
 }
 
