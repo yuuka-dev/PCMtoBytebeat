@@ -1,8 +1,8 @@
 # Phase 1 実装計画：`encode --mode table`（MVP）
 
-> 実行方法：本体がこのセッションで 0 → a → … → g を順に実装する（サブエージェントなし）．
-> 各ステップは「テストを書く → 実装 → ビルド → ctest 全通過 → コミット」で 1 区切り．
-> **この計画が承認されるまでコードは書かない．**
+> **For agentic workers:** superpowers:executing-plans でこのセッション内に実装する（タスクごとのサブエージェントなし．最後にブランチ全体のレビューを 1 回）．
+> 各タスクは「テストを書く → 失敗を確認 → 実装 → 全テスト通過 → コミット」．タスクの間で止まらない．
+> 2026-11-28 承認済み（ライセンスのみ GPL に変更．README と CI を追加）．
 
 - **Goal**：WAV / MP3 / FLAC を読み，PCM を文字列リテラルに詰めた Bytebeat 式（js / c 方言）を出力する CLI `wav2beat` を作る．
 - **Architecture**：`decode → (trim) → resample → quantize → IR 構築 → IR 評価でビット一致検証 → emit`．式は必ず IR（AST）経由で出し，文字列連結で組み立てない．
@@ -294,7 +294,7 @@ int run_encode(const EncodeOptions& o, std::ostream& out, std::ostream& err);
 
 1. emit した**テキスト**を本物の JS / C 処理系で評価する自動テストは無い（Phase 2 の `render` が担当）．代わりにステップ g の完了前に手元で 1 回確認する：`node` で js 式を全 `t` 評価して期待バイト列と比較，c 式は短いクリップを `cl` でコンパイルして比較．スクリプトはリポジトリに入れない．
 2. MP3 は「無音フレームが読める」ことしか自動テストできない（エンコーダが無いため）．実ファイルでの確認は `wav2beat info` で人間が行う．
-3. GCC / Clang でのビルドは Windows 側に環境が無い．WSL に `g++` と `cmake` があれば手元で確認し，無ければ未確認として報告する．
+3. GCC / Clang でのビルドは Windows 側に環境が無いので，GitHub Actions（Task 2）で確認する．
 4. c 方言の長い式は MSVC の文字列リテラル長の上限に当たる見込み（未検証）．c 方言は GCC / Clang 前提とする．
 5. プレイヤーの URL 共有が壊れる式サイズは未検証（1 MiB の警告は目安）．
 
@@ -320,12 +320,115 @@ $vs = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonE
 | f | `beat/emit` | E1〜E8 | `feat(beat): js / c 方言の emit を追加` |
 | g | `encode/table` + `cli/args` + `cli/commands` + `main.cpp` | T1〜T8，C1〜C9 | `feat(encode): table モードと CLI を追加` |
 
-- 各ステップの終わりに「変えたファイル／やっていないこと／次に確認すべきこと」を出して止まる．「次」で続行する．
+- ステップの間では止まらない．報告は最後にまとめて出す．
+- a の直後に CI（GitHub Actions：MSVC / GCC / Clang）を入れ，以降の push を 3 コンパイラで確認する．g の後に README を書く．
 - g の後：コード生成した音（リポジトリ外）で `out/demo-6bit.beat.txt` と `out/demo-8bit.beat.txt` を作り，貼り付け確認用のパスとして報告する．code-reviewer（sonnet）を 1 回かけてから `dev` 向けの PR を出す．Copilot レビューはロジック変更の PR なので 1 回依頼する．
 - PR マージ後：Issue にコメントしてクローズ，`CLAUDE.md` のフェーズ表を「完了」に，ディレクトリ構成に `src/cli/` を追記（どちらも CLAUDE.md の編集なので，この計画の承認をもって承認済みとして扱う）．
 
-## 7. 今回やらないこと
+## 7. タスク
+
+共通事項：
+
+- テストは §5 の ID，インターフェースは §2，式の形は §4 を参照する．
+- 確認コマンドは §6 の 3 行．期待する出力は `[doctest] Status: SUCCESS!`（失敗確認のときは該当テストが FAILED）．
+- 各ソースの先頭に `// SPDX-License-Identifier: GPL-3.0-or-later`．コメントは日本語．CLI のメッセージは英語．
+
+### Task 1: CMake 雛形と third_party
+
+**Files:** Create `CMakeLists.txt` `CMakePresets.json` `src/main.cpp` `src/audio/dr_libs_impl.cpp` `tests/test_main.cpp` `tests/test_smoke.cpp` `third_party/dr_libs/{dr_wav.h,dr_mp3.h,dr_flac.h,LICENSE}` `third_party/doctest/{doctest.h,LICENSE.txt}` `third_party/README.md`
+
+**Interfaces:** Produces：ターゲット `w2b_dr_libs`（dr_libs の実装 TU．警告オプションなし．`DR_WAV_NO_STDIO` `DR_FLAC_NO_STDIO` `DR_MP3_NO_STDIO` を PUBLIC 定義）／`wav2beat_core`（静的 lib）／`wav2beat`（exe）／`wav2beat_tests`．
+
+- [ ] dr_libs（master の現行コミット）と doctest（最新リリース）を取得して LICENSE と一緒に置き，`third_party/README.md` に URL・コミットハッシュ・ライセンス名を書く
+- [ ] スモークテストを書く：`drwav_version_string()` `drflac_version_string()` `drmp3_version_string()` が空でない
+- [ ] CMake とプリセットを書く（警告は `/W4 /WX /permissive- /utf-8` または `-Wall -Wextra -Wpedantic -Werror`．third_party は SYSTEM include）
+- [ ] ビルドしてテスト通過を確認
+- [ ] Commit：`chore(build): CMake 雛形と third_party を追加`
+
+### Task 2: CI
+
+**Files:** Create `.github/workflows/ci.yml`
+
+- [ ] `windows-latest`（MSVC，Debug）／`ubuntu-latest`（g++，Release）／`ubuntu-latest`（clang++，Debug）のマトリクスで configure → build → ctest
+- [ ] トリガは全ブランチの push と，フォークからの pull_request
+- [ ] Commit：`ci: GitHub Actions で 3 コンパイラのビルドとテストを追加` → push → `gh run watch` で 3 ジョブ成功を確認
+
+### Task 3: audio/decode
+
+**Files:** Create `src/audio/decode.{hpp,cpp}` `tests/fixtures.{hpp,cpp}` `tests/test_decode.cpp`
+
+**Interfaces:** Produces：`w2b::decode_file` `w2b::DecodedAudio` `w2b::SourceFormat` `w2b::to_utf8(path)`．フィクスチャ：`fx::sine` `fx::write_wav_pcm16` `fx::write_wav_f32` `fx::write_flac16` `fx::write_silent_mp3` `fx::TempDir`．
+
+- [ ] フィクスチャと D1〜D7 を書く（実装は例外を投げるスタブ）→ 失敗を確認
+- [ ] 実装：ファイル全体を読み込み，先頭バイトで形式を判定して dr_libs のメモリ API でデコード，平均でモノラル化
+- [ ] 全テスト通過を確認
+- [ ] Commit：`feat(audio): デコードを追加`
+
+### Task 4: audio/resample
+
+**Files:** Create `src/audio/resample.{hpp,cpp}` `tests/test_resample.cpp`
+
+**Interfaces:** Produces：`w2b::resample(span<const float>, in_rate, out_rate)`．
+
+- [ ] R1〜R9 を書く（スタブ）→ 失敗を確認
+- [ ] 実装：§2 のパラメータ（80 dB，通過域 `0.9 f_n`，阻止域 `f_n`，位相ごとの係数を遅延計算）
+- [ ] 全テスト通過を確認
+- [ ] Commit：`feat(audio): リサンプラを追加`
+
+### Task 5: audio/quantize
+
+**Files:** Create `src/audio/quantize.{hpp,cpp}` `tests/test_quantize.cpp`
+
+**Interfaces:** Produces：`w2b::quantize` `w2b::dequantize` `w2b::output_byte_of` `w2b::Dither`．
+
+- [ ] Q1〜Q7 を書く（スタブ）→ 失敗を確認
+- [ ] 実装：§2 の式．乱数は splitmix64 の固定シード
+- [ ] 全テスト通過を確認
+- [ ] Commit：`feat(audio): 量子化と TPDF ディザを追加`
+
+### Task 6: beat/ir
+
+**Files:** Create `src/beat/ir.{hpp,cpp}` `tests/test_ir.cpp`
+
+**Interfaces:** Produces：`w2b::ir::{Op, Node, NodePtr, Program, constant, t, add, sub, mul, idiv, mod, shl, shr, lt, cond, index, eval, to_int32, output_byte}`．
+
+- [ ] I1〜I6 を書く（スタブ）→ 失敗を確認
+- [ ] 実装：§3 の表のとおり
+- [ ] 全テスト通過を確認
+- [ ] Commit：`feat(beat): IR と評価器を追加`
+
+### Task 7: beat/emit
+
+**Files:** Create `src/beat/emit.{hpp,cpp}` `tests/test_emit.cpp`．Modify `tests/fixtures.{hpp,cpp}`（リテラル抽出とエスケープ解除のヘルパ）
+
+**Interfaces:** Consumes：Task 6 の `ir::Program`．Produces：`w2b::emit(const ir::Program&, Dialect)` `w2b::Dialect`．
+
+- [ ] E1〜E8 を書く（スタブ）→ 失敗を確認
+- [ ] 実装：§3 の括弧付け・テーブルの出し方，§4 のエスケープ
+- [ ] 全テスト通過を確認
+- [ ] Commit：`feat(beat): js / c 方言の emit を追加`
+
+### Task 8: encode/table と CLI
+
+**Files:** Create `src/encode/table.{hpp,cpp}` `src/cli/args.{hpp,cpp}` `src/cli/commands.{hpp,cpp}` `tests/test_table.cpp` `tests/test_cli.cpp`．Modify `src/main.cpp`
+
+**Interfaces:** Consumes：Task 3〜7 の全関数．Produces：`w2b::pack6` `w2b::pack8` `w2b::build_table_program` `w2b::first_mismatch` `w2b::parse_args` `w2b::run_info` `w2b::run_encode`．
+
+- [ ] T1〜T8 を書く（スタブ）→ 失敗を確認 → `encode/table` を実装 → 通過
+- [ ] C1〜C9 を書く（スタブ）→ 失敗を確認 → `cli/args` `cli/commands` `main.cpp` を実装 → 通過
+- [ ] 手元確認（リポジトリには入れない）：コード生成した WAV を `wav2beat encode` にかけ，js 式を `node` で全 `t` 評価して期待バイト列と一致することを見る．c 式は短いクリップを `cl` でコンパイルして照合する
+- [ ] `out/demo-6bit.beat.txt` と `out/demo-8bit.beat.txt` を作る
+- [ ] Commit：`feat(encode): table モードと CLI を追加`
+
+### Task 9: README と CLAUDE.md の追記
+
+**Files:** Create `README.md`．Modify `CLAUDE.md`（ディレクトリ構成に `src/cli/`，VS 2026，ライセンス）
+
+- [ ] README をユーザーレベルのテンプレートに沿って書く（バッジは `yuuka-dev`，CI / GPL v3 / C++20．デモは実行例のみで音源は載せない）
+- [ ] Commit：`docs: README を追加し CLAUDE.md の構成を更新`
+
+## 8. 今回やらないこと
 
 - `render`（Phase 2），`notes`（Phase 3），`evolve`（Phase 4）．
-- README，GitHub Actions の CI，`dev → main` のマージとリリース（g の後に別タスクとして相談）．
+- `dev → main` のマージとリリース．
 - 思いついた改善は `docs/TODO.md` に書いた（正規化オプションなど）．

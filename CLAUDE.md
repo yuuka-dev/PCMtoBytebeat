@@ -14,7 +14,7 @@
 
 | Phase | サブコマンド | 内容 | 状態 |
 |---|---|---|---|
-| 1 | `encode --mode table` | デコード → モノラル化 → リサンプル → 量子化 → 文字列埋め込み式を出力 | 未着手 |
+| 1 | `encode --mode table` | デコード → モノラル化 → リサンプル → 量子化 → 文字列埋め込み式を出力 | 完了（2026-11-28。6bit / 8bit とも実プレイヤーで再生確認済み）。決定事項は `docs/plan-phase1.md` |
 | 2 | `render` | 式テキストをパースして WAV に書き戻す。元音源との SNR を表示 | 未着手 |
 | 3 | `encode --mode notes` | ピッチ検出 → 音程テーブル → `t*table[t>>k]` 型の短い式 | 未着手 |
 | 4 | `encode --mode evolve` | 式 IR に対する遺伝的プログラミング（実験。2秒以下のクリップ限定、収束は保証しない） | 未着手 |
@@ -23,7 +23,9 @@
 
 ## 技術スタック
 
-- C++20、CMake 3.20 以上。MSVC（VS 2022）/ GCC / Clang でビルドできること。
+- C++20、CMake 3.20 以上。MSVC / GCC / Clang でビルドできること（手元は VS 2026、3 コンパイラは GitHub Actions で確認する）。
+- VS 2026 のソリューションは `cmake --preset vs2026` で `build/vs2026/` に生成する（CMake 4.2 以上。コミットしない）。
+- ライセンスは GPL-3.0-or-later。各ソースの先頭に `SPDX-License-Identifier: GPL-3.0-or-later` を入れる。
 - 警告は `/W4` または `-Wall -Wextra -Wpedantic`、警告はエラー扱い。
 - 依存はシングルヘッダのみ、`third_party/` に同梱し LICENSE ファイルも一緒に置く。
   - デコード：dr_libs（`dr_wav.h` / `dr_mp3.h` / `dr_flac.h`）
@@ -37,7 +39,9 @@
 ```
 CMakeLists.txt
 src/
-  main.cpp              CLI（引数解析とサブコマンド分岐のみ）
+  main.cpp              エントリポイント（引数の受け取りとサブコマンド分岐のみ）
+  cli/args.*            引数解析（テストできるよう main.cpp から分離）
+  cli/commands.*        info / encode の実体。各モジュールをつなぐだけ
   audio/decode.*        dr_libs ラッパ。出力は float モノラル + サンプルレート
   audio/resample.*      windowed-sinc リサンプラ
   audio/quantize.*      ビット深度削減、ディザ
