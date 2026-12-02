@@ -272,6 +272,13 @@ DistillOptions parse_distill(std::span<const std::string> args) {
                 throw UsageError("invalid --tolerance '" + v + "' (expected an integer from 0 to 8)");
             }
             o.tolerance = static_cast<int>(tolerance);
+        } else if (arg == "--style") {
+            const std::string& v = value();
+            const std::optional<distill::Style> style = distill::style_from_name(v);
+            if (!style) {
+                throw UsageError("invalid --style '" + v + "' (expected: chiptune, melody or rhythm)");
+            }
+            o.style = *style;
         } else if (arg == "--loop") {
             o.loop = true;
         } else if (arg == "--detect-loop") {
@@ -344,8 +351,9 @@ std::string usage_text() {
            "                  [--dither none|tpdf] [--normalize]\n"
            "  wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration SEC]\n"
            "                  [--ref <input>] [--ref-start SEC]\n"
-           "  wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start SEC]\n"
-           "                  [--duration SEC] [--bpm BPM] [--loop] [--detect-loop] [--tolerance 0..8]\n"
+           "  wav2beat distill <input> -o <out.txt> [--style chiptune|melody|rhythm]\n"
+           "                  [--rate 8000] [--dialect js|c] [--start SEC] [--duration SEC]\n"
+           "                  [--bpm BPM] [--loop] [--detect-loop] [--tolerance 0..8]\n"
            "\n"
            "encode:\n"
            "  <input>      WAV, MP3 or FLAC file\n"
@@ -369,9 +377,11 @@ std::string usage_text() {
            "  --ref-start  where the expression starts in --ref, in seconds (same value as\n"
            "               encode --start)\n"
            "\n"
-           "distill (transcribes the audio and writes a short, approximate expression:\n"
-           "         three voices and noise, played from pattern tables):\n"
+           "distill (transcribes the audio and writes a short, approximate expression):\n"
            "  -o <file>      where to write the expression ('-o -' writes it to stdout)\n"
+           "  --style        chiptune: three voices and noise, played from pattern tables (default)\n"
+           "                 melody  : the melody alone, as a one-line t*\"...\"[t/N] sawtooth\n"
+           "                 rhythm  : kick, snare, hi-hat and bass, played from pattern tables\n"
            "  --rate         output sample rate in Hz, 4000..48000 (default 8000)\n"
            "  --dialect      js (default) or c, as for encode\n"
            "  --start        start position in seconds (default 0)\n"
@@ -381,7 +391,8 @@ std::string usage_text() {
            "  --detect-loop  look for a repeating period in the transcribed score and keep one\n"
            "                 cycle (implies --loop when a period is found)\n"
            "  --tolerance    steps per 8-step pattern that may differ when merging patterns\n"
-           "                 (default 0: exact; larger values give a shorter expression)\n";
+           "                 (default 0: exact; larger values give a shorter expression;\n"
+           "                 ignored by --style melody, which has no pattern tables)\n";
 }
 
 }  // namespace w2b

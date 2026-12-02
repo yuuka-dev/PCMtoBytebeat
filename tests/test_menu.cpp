@@ -164,6 +164,19 @@ TEST_CASE("N2: フォーム → 引数の列（distill）") {
     CHECK(o.detect_loop);
     CHECK(o.tolerance == 2);
     CHECK(o.rate == 11025);
+
+    // スタイルは，既定（chiptune）以外を選んだときだけ引数に出る．
+    ListView melody = form_of(MenuAction::Distill, "song.mp3");
+    melody.set_value("style", "melody");
+    const Args melody_args = w2b::menu_form_args(MenuAction::Distill, melody);
+    CHECK(melody_args == Args{"distill", "song.mp3", "-o", "song.distill.beat.txt", "--style", "melody"});
+    const Command melody_cmd = parse_args(melody_args);
+    REQUIRE(std::holds_alternative<w2b::DistillOptions>(melody_cmd));
+    CHECK(std::get<w2b::DistillOptions>(melody_cmd).style == w2b::distill::Style::Melody);
+    melody.set_value("style", "rhythm");
+    const Command rhythm_cmd = parse_args(w2b::menu_form_args(MenuAction::Distill, melody));
+    REQUIRE(std::holds_alternative<w2b::DistillOptions>(rhythm_cmd));
+    CHECK(std::get<w2b::DistillOptions>(rhythm_cmd).style == w2b::distill::Style::Rhythm);
 }
 
 TEST_CASE("N2: フォーム → 引数の列（encode，render，info）") {

@@ -144,7 +144,19 @@ TEST_CASE("DC1: distill の引数の既定値と各オプション") {
         CHECK_FALSE(o.loop);
         CHECK_FALSE(o.detect_loop);
         CHECK(o.tolerance == 0);
+        CHECK(o.style == w2b::distill::Style::Chiptune);
     }
+    {
+        const Command cmd = parse_args(std::vector<std::string>{"distill", "a.wav", "-o", "o.txt", "--style", "melody"});
+        REQUIRE(std::holds_alternative<DistillOptions>(cmd));
+        CHECK(std::get<DistillOptions>(cmd).style == w2b::distill::Style::Melody);
+    }
+    {
+        const Command cmd = parse_args(std::vector<std::string>{"distill", "--style", "rhythm", "a.wav", "-o", "-"});
+        REQUIRE(std::holds_alternative<DistillOptions>(cmd));
+        CHECK(std::get<DistillOptions>(cmd).style == w2b::distill::Style::Rhythm);
+    }
+    CHECK(contains(w2b::usage_text(), "--style chiptune|melody|rhythm"));
     {
         const Command cmd = parse_args(std::vector<std::string>{
             "distill", "--rate", "11025", "--dialect", "c", "--start", "1.5", "--duration", "30", "--bpm", "128.5",
@@ -186,6 +198,8 @@ TEST_CASE("DC2: distill の不正な引数は 1 行の UsageError になる") {
         {"distill", "a.wav", "-o", "o.txt", "--tolerance", "9"},
         {"distill", "a.wav", "-o", "o.txt", "--tolerance", "-1"},
         {"distill", "a.wav", "-o", "o.txt", "--tolerance", "1.5"},
+        {"distill", "a.wav", "-o", "o.txt", "--style", "jazz"},
+        {"distill", "a.wav", "-o", "o.txt", "--style"},
         {"distill", "a.wav", "-o", "o.txt", "--bits", "8"},
         {"distill", "a.wav", "-o", "o.txt", "--wat"},
     };
@@ -228,10 +242,11 @@ TEST_CASE("DC3: 曲の WAV を式にして鳴らすと，元の楽譜がほぼ�
     MESSAGE("DC3: upper " << a.upper << ", bass " << a.bass << ", expression " << text.size() << " bytes");
 
     // DC5：stderr の内容．
-    CHECK(contains(r.err, "mode: distill, dialect: js, loop: off\n"));
+    CHECK(contains(r.err, "mode: distill, style: chiptune, dialect: js, loop: off\n"));
     CHECK(contains(r.err, "sample rate: 8000 Hz, tempo: 120.00 BPM, tick: 1000 samples, steps: "));
     CHECK_FALSE(contains(r.err, "estimated"));
     CHECK(contains(r.err, "patterns: notes "));
+    CHECK(contains(r.err, "score: key C major, in key 100.0 %, semitone clashes "));
     CHECK(contains(r.err, "expression: " + std::to_string(text.size()) + " bytes (table mode at 6 bits would be about "));
     CHECK(contains(r.err, "verify: ok"));
     CHECK(contains(r.err, "chroma match: "));
@@ -262,7 +277,127 @@ TEST_CASE("DC4: テンポの推定，c 方言，--loop，-o -") {
     // テンポを与えなければ推定する（フィクスチャは 120 BPM）．
     CHECK(contains(r.err, "tempo: 120."));
     CHECK(contains(r.err, "(estimated; use --bpm to override)"));
-    CHECK(contains(r.err, "mode: distill, dialect: c, loop: on\n"));
+    CHECK(contains(r.err, "mode: distill, style: chiptune, dialect: c, loop: on\n"));
+}
+
+TEST_CASE("DC9: --style melody は旋律だけの 1 行式を出す") {
+    const fx::TempDir dir;
+    const Song song = dfx::fixture_song(kTick);
+    DistillOptions o;
+    o.input = make_song_wav(dir, 1);
+    o.output = dir.path() / "melody.beat.txt";
+    o.bpm = 120.0;
+    o.style = w2b::distill::Style::Melody;
+
+    const Result r = distill(o);
+
+    REQUIRE(r.code == 0);
+    const std::string text = read_file(o.output);
+    // 表は 1 ステップ 1 文字（64 文字前後）で，式の固定部分は短い．
+    CHECK(text.size() < 200);
+    CHECK(contains(text, ".charCodeAt("));
+    CHECK(text.find('\n') == std::string::npos);
+    const w2b::ir::Program program = w2b::parse_expression(text);
+    REQUIRE(program.tables.size() == 1);
+    const auto length = w2b::guarded_length(program);
+    REQUIRE(length.has_value());
+    CHECK(*length % kTick == 0);
+
+    // 式を鳴らして採譜し直すと，旋律（Ch0）の音名が戻る（オクターブは音域に寄せるので問わない）．
+    const Song again = transcribe(play(program, *length), 8000, Grid{static_cast<double>(kTick), 0.0});
+    std::size_t sounding = 0;
+    std::size_t same = 0;
+    for (std::size_t s = 0; s < again.noise.size(); ++s) {
+        const Step expected = song.pitched[0][s];
+        if (expected.level == 0) {
+            continue;
+        }
+        ++sounding;
+        const Step got = again.pitched[0][s];
+        same += (got.level > 0 && got.note % 12 == expected.note % 12) ? 1 : 0;
+    }
+    MESSAGE("DC9: melody pitch classes " << same << " / " << sounding << ", expression " << text.size() << " bytes");
+    // 採譜を 2 回通ることと，乗数が整数で音程が粗い（最大で約 24 セント）ことから，合格線は 8 割にしてある．
+    CHECK(static_cast<double>(same) >= 0.8 * static_cast<double>(sounding));
+
+    CHECK(contains(r.err, "mode: distill, style: melody, dialect: js, loop: off\n"));
+    CHECK(contains(r.err, "melody: "));
+    CHECK(contains(r.err, " steps sound, range "));
+    CHECK_FALSE(contains(r.err, "patterns: notes "));
+    CHECK(contains(r.err, "verify: ok"));
+    CHECK(contains(r.err, "chroma match: "));
+    CHECK(contains(r.err, "note: this is an approximation; tuning error is at most "));
+
+    // c 方言とループ．
+    o.dialect = Dialect::C;
+    o.loop = true;
+    o.to_stdout = true;
+    const Result c = distill(o);
+    REQUIRE(c.code == 0);
+    CHECK_FALSE(contains(c.out, ".charCodeAt("));
+    CHECK(w2b::guarded_length(w2b::parse_expression(c.out)) == std::nullopt);
+}
+
+TEST_CASE("DC10: --style rhythm は打楽器とベースの式を出す") {
+    const fx::TempDir dir;
+    DistillOptions o;
+    o.input = make_song_wav(dir, 1);
+    o.output = dir.path() / "rhythm.beat.txt";
+    o.bpm = 120.0;
+    o.style = w2b::distill::Style::Rhythm;
+
+    const Result r = distill(o);
+
+    REQUIRE(r.code == 0);
+    const std::string text = read_file(o.output);
+    CHECK(text.size() > 300);
+    CHECK(text.size() < 2500);
+    CHECK(text.find('\n') == std::string::npos);
+    const w2b::ir::Program program = w2b::parse_expression(text);
+    const auto length = w2b::guarded_length(program);
+    REQUIRE(length.has_value());
+    CHECK(*length % kTick == 0);
+
+    // フィクスチャのノイズ（8 ステップの頭と真ん中）が，スネアかハットとして拾われている．
+    CHECK(contains(r.err, "mode: distill, style: rhythm, dialect: js, loop: off\n"));
+    CHECK(contains(r.err, "rhythm: kick "));
+    CHECK(contains(r.err, " of 64 steps\n"));
+    CHECK_FALSE(contains(r.err, ", snare 0, hat 0,"));
+    CHECK(contains(r.err, "patterns: notes "));
+    CHECK(contains(r.err, "verify: ok"));
+    CHECK(contains(r.err, "note: this is an approximation; tuning error is at most 8 cents\n"));
+
+    // 鳴らすと，低音（フィクスチャの Ch2）の音名が戻る．
+    const Song song = dfx::fixture_song(kTick);
+    const Song again = transcribe(play(program, *length), 8000, Grid{static_cast<double>(kTick), 0.0});
+    std::size_t sounding = 0;
+    std::size_t same = 0;
+    for (std::size_t s = 0; s < again.noise.size(); ++s) {
+        const Step expected = song.pitched[2][s];
+        if (expected.level == 0) {
+            continue;
+        }
+        ++sounding;
+        // 矩形波のベースは，採譜し直すと低音か上の声のどちらかに入る．
+        bool found = false;
+        for (const auto& track : again.pitched) {
+            found = found || (track[s].level > 0 && track[s].note % 12 == expected.note % 12);
+        }
+        same += found ? 1 : 0;
+    }
+    MESSAGE("DC10: bass pitch classes " << same << " / " << sounding << ", expression " << text.size() << " bytes");
+    CHECK(static_cast<double>(same) >= 0.8 * static_cast<double>(sounding));
+
+    // c 方言，ループ，許容誤差．
+    o.dialect = Dialect::C;
+    o.loop = true;
+    o.tolerance = 2;
+    o.to_stdout = true;
+    const Result c = distill(o);
+    REQUIRE(c.code == 0);
+    CHECK_FALSE(contains(c.out, ".charCodeAt("));
+    CHECK(w2b::guarded_length(w2b::parse_expression(c.out)) == std::nullopt);
+    CHECK(c.out.size() <= text.size() + 600);  // c 方言は同じ表を参照の回数だけ書くぶん長いが，まとめたぶん縮む
 }
 
 TEST_CASE("DC4: --detect-loop は繰り返しを見つけて 1 周分だけを式にする") {

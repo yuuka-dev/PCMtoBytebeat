@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <span>
 
@@ -22,5 +23,10 @@ struct ChromaMatch {
 //   - loop が true なら，楽譜は最後まで行ったら先頭に戻る．false なら楽譜の長さまでを比べる．
 // オクターブの違いと音色の違いは区別しない．目安の数値で，高ければよい採譜とは限らない．
 ChromaMatch chroma_match(std::span<const float> source, const Grid& grid, const Song& song, bool loop);
+
+// 同じ比較を，すでに鳴らした音（rendered．ステップ k は k·tick から始まる）に対して行う．スタイルによらず使える．
+// 比べるのは，source と rendered の両方にあるステップまで．
+ChromaMatch chroma_match(std::span<const float> source, const Grid& grid, std::uint32_t rate,
+                         std::span<const float> rendered, std::uint32_t tick);
 
 }  // namespace w2b::distill

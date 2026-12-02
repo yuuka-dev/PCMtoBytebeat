@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 1 | `encode --mode table` | デコード → モノラル化 → リサンプル → 量子化 → 文字列埋め込み式を出力 | 完了（2026-11-28。6bit / 8bit とも実プレイヤーで再生確認済み）。決定事項は `docs/plan-phase1.md` |
 | 2 | `render` | 式テキストをパースして WAV に書き戻す。元音源との SNR を表示 | 完了（2026-11-28）。決定事項は `docs/plan-phase2.md` |
-| 3 | `distill` | 採譜（3 声 + ノイズ）→ パターン辞書 → 4ch シンセの式 | 完了（2026-11-28。実曲 2 本で動作確認）。決定事項は `docs/plan-phase3.md` |
+| 3 | `distill` | 採譜（3 声 + ノイズ）→ パターン辞書 → 4ch シンセの式 | 完了（2026-11-28。実曲 2 本で動作確認）。決定事項は `docs/plan-phase3.md`。声部の選び方とスタイル（`--style chiptune\|melody\|rhythm`）は 2026-12-02 に追加、`docs/plan-distill-styles.md` |
 | 4 | `encode --mode evolve` | 式 IR に対する遺伝的プログラミング（実験。2秒以下のクリップ限定、収束は保証しない） | 未着手 |
 
 フェーズ完了時にこの表の「状態」を更新する。
@@ -62,7 +62,14 @@ src/
   distill/pattern.*     8 ステップ単位のパターン辞書
   distill/synth.*       楽譜 → IR。IR と参照シンセの照合
   distill/tempo.*       テンポとステップの位置の推定
-  distill/transcribe.*  音声 → 楽譜（spectrum.* はステップごとのスペクトル）
+  distill/analysis.*    音声 → ステップごとの特徴量（スタイルに共通。spectrum.* はステップごとのスペクトル）
+  distill/key.*         調の推定、楽譜の濁りの目安
+  distill/voices.*      特徴量 → 旋律・伴奏・低音の 3 本の流れ（動的計画法）
+  distill/style.*       スタイルの差し替え口（特徴量 → 式・参照シンセ・報告の行）
+  distill/transcribe.*  スタイル chiptune：3 本の流れ + ノイズ → 楽譜
+  distill/melody.*      スタイル melody：旋律だけの 1 行式
+  distill/rhythm.*      スタイル rhythm：打楽器とベースの式
+  distill/pattern_ir.*  パターン辞書で鳴らす式の共通部品
   distill/chroma.*      クロマ一致率
   distill/loop.*        楽譜の繰り返し周期の検出
 third_party/
@@ -97,15 +104,16 @@ wav2beat info   <input>
 wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
                 [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf] [--normalize]
 wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration 秒] [--ref <元音源>] [--ref-start 秒]
-wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start 秒] [--duration 秒]
-                [--bpm テンポ] [--loop] [--detect-loop] [--tolerance 0..8]
+wav2beat distill <input> -o <out.txt> [--style chiptune|melody|rhythm] [--rate 8000] [--dialect js|c]
+                [--start 秒] [--duration 秒] [--bpm テンポ] [--loop] [--detect-loop] [--tolerance 0..8]
 ```
 - 引数なし、`wav2beat <file>`、`wav2beat menu [file]` は CUI メニューを開く（標準入出力が端末のときだけ。そうでなければ引数エラー）。
 - 式は `-o` のファイルへ（`-o -` で stdout）。それ以外の情報（モード、サンプルレート、式のバイト数、秒数）は stderr へ。
 - 式が 1 MB を超えたら stderr に警告を出す（プレイヤーの URL 共有が壊れる可能性。上限値は未検証なので断定しない）。
 - 目安：8000 Hz・6bit で約 8 KB/秒。
 - `render` は 8bit の WAV を `-o` に書き、情報（サンプル数、SNR）は stderr に出す。長さは `--duration`、式の先頭の `t<N?…`、`--ref` の長さの順で決める。評価は方言によらず JS 意味論。
-- `distill` は式を `-o` に、レポート（テンポ、ステップ数、式のバイト数、クロマ一致率、処理時間）を stderr に出す。出す前に「IR を全 `t` で評価した結果 == 楽譜を参照シンセで鳴らした結果」を照合する。
+- `distill` は式を `-o` に、レポート（テンポ、ステップ数、式のバイト数、クロマ一致率、処理時間）を stderr に出す。出す前に「IR を全 `t` で評価した結果 == 楽譜を参照シンセで鳴らした結果」を照合する（どのスタイルでも）。
+- `distill` にスタイルを足すときは、「特徴量 → 楽譜」「楽譜 → IR」「参照シンセ」を 1 つのモジュールに書き、`distill/style` に分岐を足す（`docs/plan-distill-styles.md` の §3）。
 - 失敗時は非 0 で終了し、原因を 1 行で stderr に出す。
 
 ## テスト方針

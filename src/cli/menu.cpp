@@ -35,7 +35,7 @@ const char* subcommand(MenuAction action) {
 const char* form_title(MenuAction action) {
     switch (action) {
         case MenuAction::Distill:
-            return "短い式にする（distill．採譜して，チップチューン風の近似の式を作る）";
+            return "短い式にする（distill．採譜して，近似の式を作る）";
         case MenuAction::Encode:
             return "忠実な式にする（encode．波形をそのまま詰める．長い）";
         case MenuAction::Render:
@@ -209,6 +209,8 @@ std::vector<tui::Item> menu_form_items(MenuAction action, const std::string& inp
             items = {
                 Item::text("input", "入力ファイル（WAV / MP3 / FLAC）", in, "（Enter で入力．ファイルをドロップしてもよい）"),
                 Item::text("output", "出力ファイル（式）", menu_default_output(action, in), "（未入力）"),
+                Item::choice("style", "スタイル（chiptune = 3 声 + ノイズ，melody = 旋律だけ，rhythm = 打楽器とベース）",
+                             {"chiptune", "melody", "rhythm"}, "chiptune"),
                 Item::text("bpm", "テンポ（BPM）", "", "（自動で推定）"),
                 Item::toggle("detect_loop", "繰り返しを探して 1 周分だけにする"),
                 Item::choice("tolerance", "似たパターンをまとめる強さ（0 = まとめない）",
@@ -291,6 +293,7 @@ std::vector<std::string> menu_form_args(MenuAction action, const tui::ListView& 
     switch (action) {
         case MenuAction::Distill:
             add_file("-o", "output");
+            add_unless("--style", "style", "chiptune");
             add_value("--bpm", "bpm");
             add_flag("--detect-loop", "detect_loop");
             add_unless("--tolerance", "tolerance", "0");
@@ -399,7 +402,7 @@ int run_menu(tui::Terminal& terminal, const MenuOptions& options) {
     std::string input = options.input ? tui::trim_path(*options.input) : std::string();
 
     ListView main_menu("wav2beat - 音声を Bytebeat の式にする",
-                       {Item::button("distill", "短い式にする（distill．チップチューン風の近似）"),
+                       {Item::button("distill", "短い式にする（distill．チップチューン風・旋律だけ・リズム重視の近似）"),
                         Item::button("encode", "忠実な式にする（encode．波形をそのまま詰める．長い）"),
                         Item::button("render", "式を WAV に書き戻す（render）"),
                         Item::button("info", "音声ファイルの情報を見る（info）"),
