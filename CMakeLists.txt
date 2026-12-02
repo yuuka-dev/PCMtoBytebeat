@@ -37,6 +37,7 @@ add_library(wav2beat_core STATIC
   src/audio/wav_write.cpp
   src/distill/analysis.cpp
   src/distill/chroma.cpp
+  src/distill/key.cpp
   src/distill/loop.cpp
   src/distill/pattern.cpp
   src/distill/score.cpp
@@ -44,6 +45,7 @@ add_library(wav2beat_core STATIC
   src/distill/synth.cpp
   src/distill/tempo.cpp
   src/distill/transcribe.cpp
+  src/distill/voices.cpp
   src/beat/ir.cpp
   src/beat/emit.cpp
   src/beat/parse.cpp
@@ -85,6 +87,7 @@ if(WAV2BEAT_BUILD_TESTS)
     tests/test_distill_synth.cpp
     tests/test_distill_tempo.cpp
     tests/test_distill_transcribe.cpp
+    tests/test_distill_voices.cpp
     tests/test_ir.cpp
     tests/test_emit.cpp
     tests/test_parse.cpp

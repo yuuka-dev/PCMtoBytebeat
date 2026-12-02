@@ -19,6 +19,7 @@ namespace w2b::distill {
 inline constexpr int kBassNoteCount = 20;    // 低音として取る音：0〜19（C2〜G3）
 inline constexpr int kUpperLowestNote = 12;  // 上の声として取る音：12〜59
 inline constexpr int kUpperCandidates = 4;   // 上の声の候補の数（1 ステップあたり）
+inline constexpr int kBassCandidates = 3;    // 低音の候補の数（1 ステップあたり）
 
 // 音の候補．strength が 0 なら「候補なし」．
 struct Candidate {
@@ -29,6 +30,7 @@ struct Candidate {
 // 1 ステップ分の特徴量．
 struct StepFeatures {
     Candidate bass;                                 // 低音域のスペクトルの山のうち，十分に強くていちばん低いもの
+    std::array<Candidate, kBassCandidates> basses;  // 低音の候補：先頭は bass．残りは，ほかの山を強い順に
     std::array<Candidate, kUpperCandidates> upper;  // 上の声の候補．取った順（1 つ取るたびにスペクトルから引く）
     double noise_energy = 0.0;                      // 高域（サンプルレートの 1/4 以上）の雑音のエネルギーの見積もり
     double low_energy = 0.0;                        // 低域（30〜120 Hz）のエネルギー

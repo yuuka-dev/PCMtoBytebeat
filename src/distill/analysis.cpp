@@ -17,6 +17,7 @@ constexpr double kHarmonicDecay = 0.84;      // 倍音ごとの重み（h 番目
 constexpr double kPitchTolerance = 0.015;    // 倍音を探す幅（±1.5 %．約 1/8 音）
 constexpr double kFundamentalRatio = 0.25;   // 基音が，いちばん強い倍音のこの割合に満たない音は候補にしない
 constexpr double kBassShare = 0.5;           // 低音：いちばん強い候補のこの割合以上で，いちばん低い音を取る
+constexpr double kBassOtherShare = 0.25;     // 低音：ほかの候補として残す山（いちばん強い山に対する割合）
 constexpr double kReferencePercentile = 0.9; // 音量の基準：曲全体の強さの 90 パーセンタイル
 constexpr std::array<double, 3> kOnsetSteps = {0.3, 0.5, 0.75};  // 立ち上がり：大きい立ち上がりに対する割合
 constexpr std::size_t kOnsetMedianSpan = 8;  // 立ち上がり：前後 8 ステップの中央値を「地の大きさ」とみなす
@@ -134,12 +135,13 @@ double sounding_percentile(const std::vector<double>& values, double p, double f
 }
 
 struct BassPick {
-    Candidate pick;
-    Profile overtones{};  // 長い窓で測った「倍音 ÷ 基音」（別の音が重なっていれば大きめに出る）
+    Candidate pick;                                     // 第一候補（無ければ strength 0）
+    std::array<Candidate, kBassCandidates> candidates;  // 先頭は pick．残りは，ほかの山を強い順に
+    Profile overtones{};  // 長い窓で測った pick の「倍音 ÷ 基音」（別の音が重なっていれば大きめに出る）
 };
 
-// 低音：2 ステップ分の長い窓（周波数を細かく見る）で，低音の音域にあるスペクトルの山のうち，
-// 十分に強くていちばん低いものを取る．
+// 低音：2 ステップ分の長い窓（周波数を細かく見る）で，低音の音域にあるスペクトルの山を見る．
+// 第一候補は，十分に強くていちばん低い山．ほかの山（第一候補より弱くてもよい）も候補として残す．
 // 倍音の和で比べると，上の声の音が「違う低音の倍音」に重なって取り違えるので，山の位置だけで決める．
 BassPick pick_bass(std::span<const float> audio, std::uint32_t rate, double center, std::size_t length,
                    std::size_t fft_size, const std::array<double, kNoteCount>& frequencies) {
@@ -158,12 +160,8 @@ BassPick pick_bass(std::span<const float> audio, std::uint32_t rate, double cent
             strongest = std::max(strongest, a[k]);
         }
     }
-    BassPick result;
-    for (std::size_t k = first; k <= last && strongest > 0.0; ++k) {
-        if (!is_peak(k) || a[k] < kBassShare * strongest) {
-            continue;
-        }
-        // 山の頂点を 3 点の放物線で補間し，いちばん近い音にする．
+    // 山の頂点を 3 点の放物線で補間し，いちばん近い音にする．
+    const auto note_at = [&](std::size_t k) {
         const double curve = a[k - 1] - 2.0 * a[k] + a[k + 1];
         const double shift = (curve < 0.0) ? 0.5 * (a[k - 1] - a[k + 1]) / curve : 0.0;
         const double frequency = (static_cast<double>(k) + shift) * wide.bin_hz;
@@ -174,13 +172,51 @@ BassPick pick_bass(std::span<const float> audio, std::uint32_t rate, double cent
                 nearest = note;
             }
         }
-        result.pick = {nearest, a[k]};
-        const double f = frequencies[static_cast<std::size_t>(nearest)];
-        result.overtones[1] = 1.0;
-        for (int h = 2; h <= kMaxHarmonics && f * h < 0.9 * nyquist; ++h) {
-            result.overtones[static_cast<std::size_t>(h)] = peak(wide, f * h) / a[k];
+        return nearest;
+    };
+
+    BassPick result;
+    if (!(strongest > 0.0)) {
+        return result;
+    }
+    // 第一候補：十分に強い山のうち，いちばん低いもの．
+    std::size_t picked = 0;
+    for (std::size_t k = first; k <= last; ++k) {
+        if (is_peak(k) && a[k] >= kBassShare * strongest) {
+            picked = k;
+            break;
         }
-        break;
+    }
+    result.pick = {note_at(picked), a[picked]};
+    result.candidates[0] = result.pick;
+    const double f = frequencies[static_cast<std::size_t>(result.pick.note)];
+    result.overtones[1] = 1.0;
+    for (int h = 2; h <= kMaxHarmonics && f * h < 0.9 * nyquist; ++h) {
+        result.overtones[static_cast<std::size_t>(h)] = peak(wide, f * h) / a[picked];
+    }
+
+    // ほかの候補：第一候補と違う音の山を，強い順に．
+    std::vector<Candidate> others;
+    for (std::size_t k = first; k <= last; ++k) {
+        if (k == picked || !is_peak(k) || a[k] < kBassOtherShare * strongest) {
+            continue;
+        }
+        const int note = note_at(k);
+        if (note == result.pick.note) {
+            continue;
+        }
+        const auto same = std::find_if(others.begin(), others.end(),
+                                       [note](const Candidate& c) { return c.note == note; });
+        if (same == others.end()) {
+            others.push_back({note, a[k]});
+        } else {
+            same->strength = std::max(same->strength, a[k]);
+        }
+    }
+    std::stable_sort(others.begin(), others.end(),
+                     [](const Candidate& x, const Candidate& y) { return x.strength > y.strength; });
+    for (std::size_t i = 0; i < others.size() && i + 1 < result.candidates.size(); ++i) {
+        result.candidates[i + 1] = others[i];
     }
     return result;
 }
@@ -189,10 +225,12 @@ BassPick pick_bass(std::span<const float> audio, std::uint32_t rate, double cent
 // 上の声は，低音を引いてから「強い音を取って引く」を kUpperCandidates 回くり返す．
 StepFeatures analyze_step(std::span<const float> audio, std::uint32_t rate, double center, std::size_t length,
                           std::size_t fft_size, const std::array<double, kNoteCount>& frequencies,
-                          const Candidate& bass, const Profile& bass_profile) {
+                          const BassPick& bass_pick, const Profile& bass_profile) {
     const double nyquist = rate / 2.0;
+    const Candidate& bass = bass_pick.pick;
     StepFeatures features;
     features.bass = bass;
+    features.basses = bass_pick.candidates;
 
     StepSpectrum narrow = step_spectrum(audio, rate, center, length, fft_size);
     for (const double a : narrow.amplitude) {
@@ -314,7 +352,7 @@ Analysis analyze(std::span<const float> audio, std::uint32_t rate, const Grid& g
     analysis.steps.resize(steps);
     for (std::size_t s = 0; s < steps; ++s) {
         analysis.steps[s] =
-            analyze_step(audio, rate, center_of(s), length, fft_size, frequencies, bass[s].pick, bass_profile);
+            analyze_step(audio, rate, center_of(s), length, fft_size, frequencies, bass[s], bass_profile);
     }
 
     // 音量の基準：各ステップでいちばん強い音の，曲全体での 90 パーセンタイル．

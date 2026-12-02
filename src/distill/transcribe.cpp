@@ -5,29 +5,27 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <utility>
 #include <vector>
+
+#include "distill/key.hpp"
+#include "distill/voices.hpp"
 
 namespace w2b::distill {
 
 namespace {
 
-constexpr std::array<double, 3> kLevelSteps = {0.15, 0.4, 0.75};  // 基準に対する割合 → 音量 1 / 2 / 3
+constexpr std::array<double, 3> kLevelSteps = {0.15, 0.4, 0.75};  // 確かさ（基準に対する割合）→ 音量 1 / 2 / 3
+constexpr double kLeadBoost = 1.3;     // 旋律は 3 割大きく見積もって音量を決める（目立たせる）
+constexpr std::uint8_t kHarmonyMaxLevel = 2;  // 伴奏の音量の上限（旋律より前に出さない）
 constexpr double kNoiseFloor = 0.004;  // ノイズの基準の下限（曲全体のエネルギーの基準に対する割合）
 
-// 前後が同じ音で，真ん中だけオクターブ違う音は，前後に合わせる（オクターブの取り違えを直す）．
-void fix_octave_slips(std::vector<Step>& track) {
-    for (std::size_t s = 1; s + 1 < track.size(); ++s) {
-        const Step before = track[s - 1];
-        const Step after = track[s + 1];
-        if (before.level == 0 || after.level == 0 || track[s].level == 0 || before.note != after.note) {
-            continue;
-        }
-        const int difference = std::abs(static_cast<int>(track[s].note) - static_cast<int>(before.note));
-        if (difference == 12 || difference == 24) {
-            track[s].note = before.note;
-        }
+// 選ばれた音を楽譜のステップにする．選ばれた音は必ず鳴らす（音量は 1 以上）．
+Step to_step(const Candidate& voice, double boost, std::uint8_t max_level) {
+    if (!(voice.strength > 0.0)) {
+        return Step{};
     }
+    const std::uint8_t level = quantize_level(voice.strength * boost, kLevelSteps);
+    return Step{static_cast<std::uint8_t>(voice.note), std::clamp<std::uint8_t>(level, 1, max_level)};
 }
 
 }  // namespace
@@ -41,29 +39,16 @@ Song arrange_chiptune(const Analysis& analysis) {
         track.assign(steps, Step{});
     }
     song.noise.assign(steps, 0);
-    const double reference = analysis.reference;
-    if (!(reference > 0.0)) {
+    if (!(analysis.reference > 0.0)) {
         return song;  // 無音
     }
 
-    const auto to_step = [reference](const Candidate& pick) {
-        const std::uint8_t level = quantize_level(pick.strength / reference, kLevelSteps);
-        return (level == 0) ? Step{} : Step{static_cast<std::uint8_t>(pick.note), level};
-    };
+    const Voices voices = pick_voices(analysis, estimate_key(analysis));
+    constexpr std::uint8_t kMaxLevel = kLevelCount - 1;
     for (std::size_t s = 0; s < steps; ++s) {
-        const StepFeatures& features = analysis.steps[s];
-        song.pitched[2][s] = to_step(features.bass);
-        Step first = to_step(features.upper[0]);
-        Step second = to_step(features.upper[1]);
-        // 高いほうを Ch0，低いほうを Ch1．1 音だけなら Ch0．
-        if (second.level > 0 && (first.level == 0 || second.note > first.note)) {
-            std::swap(first, second);
-        }
-        song.pitched[0][s] = first;
-        song.pitched[1][s] = second;
-    }
-    for (auto& track : song.pitched) {
-        fix_octave_slips(track);
+        song.pitched[0][s] = to_step(voices.lead[s], kLeadBoost, kMaxLevel);
+        song.pitched[1][s] = to_step(voices.harmony[s], 1.0, kHarmonyMaxLevel);
+        song.pitched[2][s] = to_step(voices.bass[s], 1.0, kMaxLevel);
     }
 
     // ノイズ：高域の雑音が「直前」と「前後の中央値」の両方を超えて増えたステップ．
