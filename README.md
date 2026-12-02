@@ -29,7 +29,7 @@ t<32000?"CCDDEFFGGFFEEDDCCBA@><:876679<@EJNRUVVUSQNKHFDCA?=;
 | 種類 | 中身 | 状態 |
 |---|---|---|
 | 忠実だが長い式 | PCM を文字列リテラルに詰めて `t` で引く（table 方式） | 実装済み |
-| 短いが近似の式 | 採譜して，音程パターンの辞書 + 4ch シンセの式にする（distill 方式） | 実装済み |
+| 短いが近似の式 | 採譜して，シンセの式にする（distill 方式．チップチューン風・旋律だけ・リズム重視の 3 スタイル） | 実装済み |
 | 〃 | 式を探索して「それっぽく」再現する（evolve 方式） | 未着手 |
 
 ## 主な機能
@@ -44,7 +44,10 @@ t<32000?"CCDDEFFGGFFEEDDCCBA@><:876679<@EJNRUVVUSQNKHFDCA?=;
 - `--normalize`：量子化の前にピークをフルスケールに合わせる（音量の小さい音源でノイズが減る）
 - `render`：式テキストを読んで 8bit の WAV に書き戻す．元音源を渡すと SNR を表示する
 - CUI メニュー：引数なしで起動すると，矢印キーで機能と設定を選んで実行できる
-- `distill`：音声を採譜して，3 声（矩形波 2 + 三角波）+ ノイズの短い式にする（近似．元の音色は再現しない）
+- `distill`：音声を採譜して，短い式にする（近似．元の音色は再現しない）．スタイルは 3 つ
+  - `chiptune`：3 声（矩形波 2 + 三角波）+ ノイズ．旋律・伴奏・低音を曲全体の流れで選び，旋律を大きめに鳴らす
+  - `melody`：旋律だけの 1 行式（`t%1024*"…"[t/N]>>2` の形）
+  - `rhythm`：キック・スネア・ハイハットとベース
 
 ## 技術スタック
 
@@ -102,23 +105,29 @@ WAV
    ▼
 float モノラル（8000 Hz）
    │  distill/tempo       音の立ち上がりからテンポとステップ（16 分音符）の位置を求める
-   │  distill/transcribe  ステップごとのスペクトル（audio/fft）から，低音 1 音・上の 2 声・ノイズを取る
-   │  distill/loop        楽譜の繰り返しを探す（--detect-loop）
+   │  distill/analysis    ステップごとのスペクトル（audio/fft）から，音の候補と強さ，雑音・低域の量を取る
+   │  distill/loop        繰り返しを探す（--detect-loop）
    ▼
-楽譜（3 声 + ノイズ，ステップごとの音程と 4 段階の音量）
-   │  distill/pattern     8 ステップ単位のパターン辞書と並び順に分ける
-   │  distill/synth       辞書を引いて矩形波・三角波・ノイズを鳴らす IR を組む
+特徴量（ここまではスタイルに共通）
+   │  distill/key         調を推定する
+   │  distill/voices      候補から，旋律・伴奏・低音の 3 本の流れを選ぶ（曲全体で，飛び・ぶつかりの少ない並び）
+   │  distill/style       スタイルごとの編曲とシンセに渡す（--style）
+   │    chiptune：distill/transcribe → 楽譜（3 声 + ノイズ）→ distill/pattern → distill/synth
+   │    melody  ：distill/melody    → 旋律の乗数の列 → のこぎり波の 1 行式
+   │    rhythm  ：distill/rhythm    → キック・スネア・ハット・ベースの楽譜 → distill/pattern → 式
    ▼
-beat/ir の式  ──  評価器で全 t を計算し，参照シンセ（distill/score）の出力と照合
+beat/ir の式  ──  評価器で全 t を計算し，スタイルごとの参照シンセの出力と照合
    │  beat/emit
    ▼
 式テキスト
 ```
 
+スタイルを足すときは，「特徴量 → 自分の楽譜」「楽譜 → IR」「参照シンセ」を 1 つのモジュールに書いて，`distill/style` に分岐を 1 つ足す（CLI・照合・クロマ一致率は変えなくてよい）．
+
 - 式は必ず IR 経由で出す（文字列連結で組み立てない）．
 - 評価器は JS の意味論に合わせ，JS と C で意味がずれる構文は出さない（除算は `(a/b|0)` の形だけ）．
 
-設計上の決定と式の形の詳細は [docs/plan-phase1.md](docs/plan-phase1.md)（encode），[docs/plan-phase2.md](docs/plan-phase2.md)（render），[docs/plan-phase3.md](docs/plan-phase3.md)（distill）を参照．
+設計上の決定と式の形の詳細は [docs/plan-phase1.md](docs/plan-phase1.md)（encode），[docs/plan-phase2.md](docs/plan-phase2.md)（render），[docs/plan-phase3.md](docs/plan-phase3.md)（distill），[docs/plan-distill-styles.md](docs/plan-distill-styles.md)（distill の声部の選び方とスタイル）を参照．
 
 ## はじめ方
 
@@ -170,7 +179,7 @@ ctest --test-dir build --output-on-failure
 ```
 wav2beat - 音声を Bytebeat の式にする
 
-> 短い式にする（distill．チップチューン風の近似）
+> 短い式にする（distill．チップチューン風・旋律だけ・リズム重視の近似）
   忠実な式にする（encode．波形をそのまま詰める．長い）
   式を WAV に書き戻す（render）
   音声ファイルの情報を見る（info）
@@ -194,8 +203,8 @@ wav2beat encode <input> -o <out.txt> [--mode table] [--rate 8000] [--bits 6|8]
                 [--dialect js|c] [--start 秒] [--duration 秒] [--loop] [--dither none|tpdf]
                 [--normalize]
 wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration 秒] [--ref <元音源>] [--ref-start 秒]
-wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start 秒] [--duration 秒]
-                [--bpm テンポ] [--loop] [--detect-loop] [--tolerance 0..8]
+wav2beat distill <input> -o <out.txt> [--style chiptune|melody|rhythm] [--rate 8000] [--dialect js|c]
+                [--start 秒] [--duration 秒] [--bpm テンポ] [--loop] [--detect-loop] [--tolerance 0..8]
 ```
 
 | 操作 | コマンド |
@@ -213,6 +222,8 @@ wav2beat distill <input> -o <out.txt> [--rate 8000] [--dialect js|c] [--start �
 | 繰り返しを見つけて 1 周分だけをループさせる | `wav2beat distill input.mp3 -o out/short.beat.txt --detect-loop` |
 | 似たパターンをまとめてさらに短くする | `wav2beat distill input.mp3 -o out/short.beat.txt --tolerance 2` |
 | テンポを指定する | `wav2beat distill input.mp3 -o out/short.beat.txt --bpm 140` |
+| 旋律だけの 1 行式にする | `wav2beat distill input.mp3 -o out/melody.beat.txt --style melody` |
+| 打楽器とベースの式にする | `wav2beat distill input.mp3 -o out/rhythm.beat.txt --style rhythm` |
 
 - 式は `-o` のファイルへ（`-o -` で stdout），それ以外の情報は stderr へ出る．
 - 失敗時は 0 以外で終了し，原因を 1 行で stderr に出す（1 = 実行時エラー，2 = 引数エラー）．
@@ -236,12 +247,13 @@ note: evaluated with JavaScript semantics
 
 ```console
 $ wav2beat distill tune.wav -o out/tune.beat.txt
-mode: distill, dialect: js, loop: off
+mode: distill, style: chiptune, dialect: js, loop: off
 sample rate: 8000 Hz, tempo: 120.01 BPM (estimated; use --bpm to override), tick: 1000 samples, steps: 64, duration: 8.000 s
-patterns: notes 8 / 8 / 4, levels 14 (changed 0 steps)
-expression: 1461 bytes (table mode at 6 bits would be about 64000 bytes)
+patterns: notes 8 / 8 / 4, levels 12 (changed 0 steps)
+score: key C major, in key 100.0 %, semitone clashes 5.3 %
+expression: 1445 bytes (table mode at 6 bits would be about 64000 bytes)
 verify: ok (IR output matches the synthesized score for every t)
-chroma match: 98.9 % (64 steps)
+chroma match: 98.7 % (64 steps)
 time: 0.1 s
 note: this is an approximation; tuning error is at most 8 cents
 ```
@@ -250,10 +262,45 @@ note: this is an approximation; tuning error is at most 8 cents
 
 - 出るのは「楽譜を 4 チャンネルのシンセで鳴らす式」で，元の波形や音色は再現しない．チップチューン風の音になる．
 - 入力は 16 分音符（1 拍 = 4 ステップ）の格子で区切る．テンポは 90〜180 BPM の範囲で推定し，結果を stderr に出す．違っていたら `--bpm` で指定する．
-- 各ステップで取るのは，低音 1 音（C2〜G3）と，その上の強い 2 音（C3〜B6），打楽器らしい雑音の立ち上がり．音量は 4 段階．
-- 式の長さは曲の長さと繰り返しの多さで決まる．手元で試した 195 秒の曲では，そのままで約 12 KB，`--detect-loop` で約 7 KB，`--tolerance 2` で約 6 KB だった（table 方式の 6bit なら約 1.56 MB）．
+- 各ステップで，低音の候補（C2〜G3）と，その上の音の候補を 4 つまで（C3〜B6），打楽器らしい雑音の立ち上がりを取る．音量は 4 段階．
+- 候補から，旋律（Ch0）・伴奏（Ch1）・低音（Ch2）の 3 本の流れを曲全体で選ぶ．強い音を鳴らすことを得，大きく飛ぶこと・半音でぶつかること・調の外の音を損として，合計がいちばん良い並びを取る．旋律は大きめに，伴奏は音量 2 までにする．
+- `score` の行は濁りの目安：推定した調，調の音階に入っている音の割合，同時に鳴る音が半音でぶつかるステップの割合．音階に収まらない音が多い曲では調を「unknown」とし，調は見ない．
+- 式の長さは曲の長さと繰り返しの多さで決まる．手元で試した 195 秒の曲では，そのままで約 10 KB，`--detect-loop` で約 6.5 KB，`--tolerance 2` で約 5 KB だった（table 方式の 6bit なら約 1.56 MB）．同じ曲の `--style melody` は約 2.4 KB，`--style rhythm` は約 6 KB．
 - `chroma match` は，ステップごとの「12 の音名の強さ」が元の音声とどれだけ似ているかの目安（オクターブと音色の違いは見ない）．高ければよい採譜とは限らない．
 - `--loop` の式を `render` で WAV にするときは `--duration` が要る．`render --ref` の SNR は，この式では意味のある値にならない（波形を再現しないため）．
+
+#### スタイル（`--style`）
+
+同じ `tune.wav` を，ほかの 2 つのスタイルにした結果：
+
+```console
+$ wav2beat distill tune.wav -o out/tune.melody.beat.txt --style melody
+mode: distill, style: melody, dialect: js, loop: off
+…
+melody: 50 of 64 steps sound, range 281 to 984 Hz, 4 steps moved by octaves to fit
+expression: 147 bytes (table mode at 6 bits would be about 64000 bytes)
+…
+$ cat out/tune.melody.beat.txt
+s="TT#dqqdTKK#CKT##YY#qCCqYTT#KCK##dd#TCCTdCC#~qd##KK#d~~dK??K?888#",t<64000?s.charCodeAt((t/1000|0))<36?128:t%1024*s.charCodeAt((t/1000|0))>>2:128
+
+$ wav2beat distill tune.wav -o out/tune.rhythm.beat.txt --style rhythm
+mode: distill, style: rhythm, dialect: js, loop: off
+…
+rhythm: kick 6, snare 11, hat 5, bass 40 of 64 steps
+patterns: notes 4, levels 6 (changed 0 steps)
+expression: 955 bytes (table mode at 6 bits would be about 64000 bytes)
+…
+```
+
+| スタイル | 鳴らすもの | 式 |
+|---|---|---|
+| `chiptune`（既定） | 旋律・伴奏（矩形波），低音（三角波），ノイズ | パターン辞書 + 4ch シンセ |
+| `melody` | 旋律だけ（のこぎり波） | `t%2^(S+8)*"…"[t/N]>>S`．表は 1 ステップ 1 文字 |
+| `rhythm` | キック・スネア・ハイハット，ベース（矩形波） | パターン辞書 + 打楽器の式 |
+
+- `melody`：表の文字コードがそのまま乗数（音の高さ）になる．使えるのは文字コード 36〜126 なので音域は 2 オクターブ弱で，入らない音は 1 オクターブ単位で寄せる（音名は変わらない）．乗数が整数なので，低い音ほど音程が粗い（最大で約 24 セント）．`#` は休符．旋律が休んでいる間は鳴らない（伴奏では埋めない）．`--tolerance` は効かない．
+- `rhythm`：キックは低域（30〜120 Hz）のエネルギーの立ち上がり，スネアとハットは高域の雑音の立ち上がり（大きければスネア，小さければハット）から決める．ベースは `chiptune` の低音と同じ選び方で，大きめに鳴らす．打楽器はどれも 1 ステップの中で鳴り終わる．
+- 8000 Hz では打楽器の高域がほとんど残らないので，`rhythm` の打楽器は「それらしい位置で鳴る」程度のもの．ベースの音の出だしがキックとして拾われることもある．
 
 ### プレイヤーで鳴らす
 
@@ -279,6 +326,7 @@ note: this is an approximation; tuning error is at most 8 cents
 - c 方言は GCC / Clang を想定している．文字列リテラル長に上限のあるコンパイラ（MSVC など）では，長い式がコンパイルできない可能性がある（未検証）．
 - `render` が読めるのは `encode` が出す文法だけ（`& | ^` などを使う手書きの Bytebeat 式は読めない）．評価は方言によらず JS の意味論で行う．
 - `distill` はテンポが一定の曲だけを想定している．3 連符やスウィング，4 声以上の和音，ビブラートの大きい音は取りこぼす．
+- `distill` の旋律は「上の声のうち，高いほうの強い流れ」．旋律が弱く伴奏のほうが強い区間では，伴奏の音が旋律として鳴る．調は曲全体で 1 つしか見ない（転調は追わない）．
 - `distill` の c 方言は，同じテーブルを参照の回数だけ書くので js より長い．
 - Floatbeat / Funcbeat は対象外．
 
