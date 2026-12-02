@@ -35,6 +35,7 @@ add_library(wav2beat_core STATIC
   src/audio/compare.cpp
   src/audio/fft.cpp
   src/audio/wav_write.cpp
+  src/distill/analysis.cpp
   src/distill/chroma.cpp
   src/distill/loop.cpp
   src/distill/pattern.cpp
