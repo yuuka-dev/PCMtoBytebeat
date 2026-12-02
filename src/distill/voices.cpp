@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -137,7 +138,9 @@ void pick_upper(const Analysis& analysis, const Key& key, Voices& voices) {
     std::vector<std::uint32_t> index(kStateCount, kNoIndex);
     std::vector<Option> lead_options;
     std::vector<Option> harmony_options;
-    // この幅より悪い状態は，この先どう進んでも追いつけない（状態の違いが効くのは，次に鳴らす音への移り方だけ）．
+    // 枝刈り：いちばん良い状態からこの幅より悪い状態は捨てる．状態の違いが効くのは，主に次に鳴らす音への移り方の損
+    // （上限が worst_move）なので，ほぼ取りこぼさない．ただし「1 オクターブずらした選択肢」が使えるかどうかも
+    // 直前の旋律の音で変わるので，厳密な最適ではなく近似になる．
     const double keep = worst_move(kLeadMove) + worst_move(kHarmonyMove) + 1e-9;
 
     for (std::size_t s = 0; s < steps; ++s) {

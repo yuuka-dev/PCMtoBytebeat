@@ -41,8 +41,11 @@ struct Analysis {
     std::uint32_t rate = 8000;
     std::uint32_t tick = 0;           // 1 ステップのサンプル数（grid.tick を整数に丸めた値）
     std::vector<StepFeatures> steps;
-    double reference = 0.0;           // 音の強さの基準：各ステップでいちばん強い音の，曲全体での 90 パーセンタイル
-    double total_reference = 0.0;     // エネルギーの基準：total_energy の 90 パーセンタイル
+    // 音の強さの基準：各ステップでいちばん強い音の，曲全体での 90 パーセンタイル．
+    // 鳴っているステップ（最大の 5 % 以上）だけで数える（曲の大半が無音でも，鳴っている所の大きさが基準になる）．
+    double reference = 0.0;
+    // エネルギーの基準：total_energy の 90 パーセンタイル（同じく，最大の 0.25 % 以上のステップだけで数える）．
+    double total_reference = 0.0;
 };
 
 // 音声（モノラル，rate Hz）を解析する．
