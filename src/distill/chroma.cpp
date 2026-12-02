@@ -55,28 +55,40 @@ double cosine(const Chroma& a, const Chroma& b) {
 
 ChromaMatch chroma_match(std::span<const float> source, const Grid& grid, const Song& song, bool loop) {
     const std::size_t song_steps = step_count(song);
-    ChromaMatch result;
     if (!(grid.tick >= 1.0) || !(grid.offset > -grid.tick)) {
+        return {};
+    }
+    const double available = static_cast<double>(source.size()) - grid.offset;
+    if (available < grid.tick) {
+        return {};
+    }
+    std::size_t steps = static_cast<std::size_t>(available / grid.tick);
+    if (!loop) {
+        steps = std::min(steps, song_steps);
+    }
+    // 楽譜を鳴らした音（整数の tick の格子）．
+    const std::vector<float> rendered = synth_audio(song, loop, static_cast<std::uint64_t>(steps) * song.tick);
+    return chroma_match(source, grid, song.rate, rendered, song.tick);
+}
+
+ChromaMatch chroma_match(std::span<const float> source, const Grid& grid, std::uint32_t rate,
+                         std::span<const float> rendered, std::uint32_t tick) {
+    ChromaMatch result;
+    if (!(grid.tick >= 1.0) || !(grid.offset > -grid.tick) || tick == 0) {
         return result;
     }
     const double available = static_cast<double>(source.size()) - grid.offset;
     if (available < grid.tick) {
         return result;
     }
-    std::size_t steps = static_cast<std::size_t>(available / grid.tick);
-    if (!loop) {
-        steps = std::min(steps, song_steps);
-    }
-
-    // 楽譜を鳴らした音（整数の tick の格子）．
-    const std::vector<float> rendered = synth_audio(song, loop, static_cast<std::uint64_t>(steps) * song.tick);
+    const std::size_t steps = std::min(static_cast<std::size_t>(available / grid.tick), rendered.size() / tick);
 
     const std::size_t source_length = static_cast<std::size_t>(std::llround(grid.tick));
     std::vector<StepChroma> original(steps);
     double loudest = 0.0;
     for (std::size_t s = 0; s < steps; ++s) {
         const double center = grid.offset + (static_cast<double>(s) + 0.5) * grid.tick;
-        original[s] = chroma_at(source, song.rate, center, source_length);
+        original[s] = chroma_at(source, rate, center, source_length);
         loudest = std::max(loudest, original[s].energy);
     }
     if (!(loudest > 0.0)) {
@@ -89,8 +101,8 @@ ChromaMatch chroma_match(std::span<const float> source, const Grid& grid, const 
         if (original[s].energy < threshold) {
             continue;
         }
-        const double center = (static_cast<double>(s) + 0.5) * song.tick;
-        const StepChroma played = chroma_at(rendered, song.rate, center, song.tick);
+        const double center = (static_cast<double>(s) + 0.5) * tick;
+        const StepChroma played = chroma_at(rendered, rate, center, tick);
         sum += cosine(original[s].chroma, played.chroma);
         ++result.steps;
     }

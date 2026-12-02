@@ -25,7 +25,7 @@
 #include "beat/parse.hpp"
 #include "distill/chroma.hpp"
 #include "distill/loop.hpp"
-#include "distill/synth.hpp"
+#include "distill/style.hpp"
 #include "distill/tempo.hpp"
 #include "distill/transcribe.hpp"
 #include "encode/table.hpp"
@@ -296,51 +296,51 @@ int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& 
         const std::span<const float> range = select_range(audio, options.start, options.duration, "--start");
         const std::vector<float> resampled = resample(range, audio.sample_rate, options.rate);
 
-        // 採譜：テンポとステップの位置 → ステップごとの音程・音量．
+        // 解析（スタイルに共通）：テンポとステップの位置 → ステップごとの特徴量．
         const distill::Tempo tempo = distill::estimate_tempo(resampled, options.rate, options.bpm);
-        distill::Song song = distill::transcribe(resampled, options.rate, tempo.grid);
+        distill::Analysis analysis = distill::analyze(resampled, options.rate, tempo.grid);
 
         // 繰り返しが見つかったら 1 周分だけを式にして，ループさせる．
+        // 周期は，どのスタイルでも「3 声 + ノイズの楽譜」の上で探す（音程のある 3 声がそろっているため）．
         bool loop = options.loop;
         std::optional<distill::LoopPoint> loop_point;
         if (options.detect_loop) {
-            loop_point = distill::find_loop(song);
+            loop_point = distill::find_loop(distill::arrange_chiptune(analysis));
             if (loop_point) {
-                song = distill::first_steps(song, loop_point->steps);
+                analysis = distill::first_steps(analysis, loop_point->steps);
                 loop = true;
             }
         }
 
-        const distill::Distilled distilled = distill::build_synth_program(song, options.tolerance, loop);
+        // 編曲（スタイルごと）：特徴量 → 式．
+        const distill::Arrangement arrangement = distill::arrange(options.style, analysis, options.tolerance, loop);
 
-        // 出す前に必ず照合する：IR を全 t で評価した結果 == 楽譜を参照シンセで鳴らした結果．
-        if (const auto bad = distill::first_mismatch(distilled.program, distilled.song, loop)) {
+        // 出す前に必ず照合する：IR を全 t で評価した結果 == 参照シンセで鳴らした結果．
+        if (const auto bad = distill::first_mismatch(arrangement)) {
             throw std::runtime_error("internal error: the expression does not reproduce the score at t=" +
                                      std::to_string(*bad));
         }
 
-        const std::string expr = emit(distilled.program, options.dialect);
+        const std::string expr = emit(arrangement.program, options.dialect);
+        const std::size_t steps = arrangement.steps;
         // 式を書き出す前に計算しておく（ここで失敗したら，式を書いてから失敗扱いにならないように）．
-        const distill::ChromaMatch chroma = distill::chroma_match(resampled, tempo.grid, distilled.song, loop);
+        // ループする式は元の音声の長さまで，しない式は式の長さまでを比べる．
+        const std::size_t source_steps = static_cast<std::size_t>(
+            std::max(0.0, (static_cast<double>(resampled.size()) - tempo.grid.offset) / tempo.grid.tick));
+        const std::size_t compared = loop ? source_steps : std::min(source_steps, steps);
+        const std::vector<float> rendered =
+            distill::render_reference(arrangement, static_cast<std::uint64_t>(compared) * arrangement.tick);
+        const distill::ChromaMatch chroma =
+            distill::chroma_match(resampled, tempo.grid, options.rate, rendered, arrangement.tick);
         write_expression(options.to_stdout, options.output, expr, out);
-        const std::size_t steps = distilled.song.noise.size();
-        const double seconds = static_cast<double>(steps) * distilled.song.tick / options.rate;
+        const double seconds = static_cast<double>(steps) * arrangement.tick / options.rate;
         const double elapsed =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 
-        // 音程テーブルの丸めによる，平均律からのずれの最大値（セント）．
-        const distill::Tuning tuning = distill::make_tuning(options.rate);
-        double worst_cents = 0.0;
-        for (int note = 0; note < distill::kNoteCount; ++note) {
-            const double cents = 1200.0 * std::log2(distill::note_frequency(tuning, options.rate, note) /
-                                                    distill::equal_temperament_frequency(note));
-            worst_cents = std::max(worst_cents, std::abs(cents));
-        }
-
-        err << "mode: distill, dialect: " << dialect_name(options.dialect) << ", loop: " << (loop ? "on" : "off")
-            << "\n"
+        err << "mode: distill, style: " << distill::style_name(options.style) << ", dialect: "
+            << dialect_name(options.dialect) << ", loop: " << (loop ? "on" : "off") << "\n"
             << "sample rate: " << options.rate << " Hz, tempo: " << fixed_text(tempo.bpm, 2, false) << " BPM"
-            << (tempo.estimated ? " (estimated; use --bpm to override)" : "") << ", tick: " << distilled.song.tick
+            << (tempo.estimated ? " (estimated; use --bpm to override)" : "") << ", tick: " << arrangement.tick
             << " samples, steps: " << steps << ", duration: " << seconds_text(seconds) << " s\n";
         if (options.detect_loop) {
             if (loop_point) {
@@ -350,11 +350,11 @@ int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& 
                 err << "loop: no repeating period found; kept the whole score\n";
             }
         }
-        err << "patterns: notes " << distilled.notes[0].pattern_count() << " / "
-            << distilled.notes[1].pattern_count() << " / " << distilled.notes[2].pattern_count() << ", levels "
-            << distilled.levels.pattern_count() << " (changed " << distilled.changed << " steps)\n"
-            << "expression: " << expr.size() << " bytes (table mode at 6 bits would be about "
-            << static_cast<std::uint64_t>(steps) * distilled.song.tick << " bytes)\n"
+        for (const std::string& line : arrangement.report) {
+            err << line << "\n";
+        }
+        err << "expression: " << expr.size() << " bytes (table mode at 6 bits would be about "
+            << static_cast<std::uint64_t>(steps) * arrangement.tick << " bytes)\n"
             << "verify: ok (IR output matches the synthesized score for every t)\n";
         if (std::isnan(chroma.score)) {
             err << "chroma match: n/a\n";
@@ -363,8 +363,8 @@ int run_distill(const DistillOptions& options, std::ostream& out, std::ostream& 
                 << " steps)\n";
         }
         err << "time: " << fixed_text(elapsed, 1, false) << " s\n"
-            << "note: this is an approximation; tuning error is at most " << fixed_text(std::ceil(worst_cents), 0, false)
-            << " cents\n";
+            << "note: this is an approximation; tuning error is at most "
+            << fixed_text(std::ceil(arrangement.tuning_error_cents), 0, false) << " cents\n";
         if (options.rate != 8000) {
             err << "note: set the player's sample rate to " << options.rate << " Hz\n";
         }

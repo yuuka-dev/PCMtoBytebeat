@@ -12,6 +12,7 @@
 
 #include "audio/quantize.hpp"
 #include "beat/emit.hpp"
+#include "distill/style.hpp"
 
 namespace w2b {
 
@@ -56,6 +57,7 @@ struct DistillOptions {
     bool loop = false;               // 式を最後まで行ったら先頭に戻す
     bool detect_loop = false;        // 楽譜の繰り返しを探し，見つかったら 1 周分だけを式にする
     int tolerance = 0;               // パターンをまとめるときの許容誤差（0〜8）
+    distill::Style style = distill::Style::Chiptune;  // どんな式にするか
 };
 
 // CUI メニューを開く．

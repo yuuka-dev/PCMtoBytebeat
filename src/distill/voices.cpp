@@ -18,7 +18,7 @@ namespace {
 constexpr double kThreshold = 0.15;      // これより弱い候補は鳴らさない（音量 1 の境と同じ）．休符の得点でもある
 constexpr double kStrengthCap = 2.0;     // 強さはここで頭を打つ（極端に強い 1 音が全体を決めないように）
 constexpr double kVirtualOctave = 0.5;   // 候補の 1 オクターブ上・下として鳴らすときの，強さの見積もり
-constexpr double kHeightBonus = 0.2;     // 旋律：2 オクターブ高いごとに，強さをこの割合だけ多く見積もる（高い流れを選ぶ）
+constexpr double kHeightBonus = 0.2;     // 旋律：真ん中より 2 オクターブ高いごとに，強さをこの割合だけ多く見積もる
 constexpr double kLeadOffKey = 0.05;     // 調の外の音の損
 constexpr double kHarmonyOffKey = 0.1;
 constexpr double kClash = 0.4;           // 半音（短 2 度・長 7 度）でぶつかるときの損（弱いほうの音の強さに対する割合）
@@ -156,7 +156,8 @@ void pick_upper(const Analysis& analysis, const Key& key, Voices& voices) {
                 if (note < kUpperLowestNote || note >= kNoteCount || strength < kThreshold) {
                     continue;
                 }
-                const double score = strength * (1.0 + kHeightBonus * (note - middle) / 24.0) -
+                // 高さの上乗せは，真ん中より高い音にだけ付ける（低い音を割り引くと，低い 1 音が伴奏のほうへ寄ってしまう）．
+                const double score = strength * (1.0 + kHeightBonus * std::max(0.0, note - middle) / 24.0) -
                                      (in_key(key, note) ? 0.0 : kLeadOffKey);
                 // 同じ音の選択肢が重なったら，実際の候補を優先する（無ければ，ずらした選択肢のうち強いほう）．
                 const auto same = std::find_if(lead_options.begin(), lead_options.end(),
