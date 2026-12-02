@@ -11,6 +11,7 @@
 
 #include "distill/key.hpp"
 #include "distill/melody.hpp"
+#include "distill/rhythm.hpp"
 #include "distill/score.hpp"
 #include "distill/synth.hpp"
 #include "distill/transcribe.hpp"
@@ -97,6 +98,40 @@ Arrangement arrange_melody_style(const Analysis& analysis, bool loop) {
     return out;
 }
 
+Arrangement arrange_rhythm_style(const Analysis& analysis, int tolerance, bool loop) {
+    const RhythmScore score = arrange_rhythm(analysis);
+    // 参照シンセが楽譜を参照し続けるので，結果と同じ寿命で持つ．
+    const auto built = std::make_shared<const RhythmBuilt>(build_rhythm_program(score, tolerance, loop));
+    const auto synth = std::make_shared<const RhythmSynth>(built->score);
+
+    Arrangement out;
+    out.program = built->program;
+    out.tick = built->score.tick;
+    out.steps = built->score.bass.size();
+    out.reference = [built, synth, loop](std::uint64_t t) { return synth->byte(t, loop); };
+    out.tuning_error_cents = tuning_table_error(analysis.rate);
+
+    std::size_t bass = 0;
+    std::size_t kick = 0;
+    std::size_t snare = 0;
+    std::size_t hat = 0;
+    for (std::size_t s = 0; s < out.steps; ++s) {
+        bass += (built->score.bass[s].level > 0) ? 1 : 0;
+        kick += (built->score.kick[s] > 0) ? 1 : 0;
+        snare += (built->score.snare[s] > 0) ? 1 : 0;
+        hat += (built->score.hat[s] > 0) ? 1 : 0;
+    }
+    std::ostringstream hits;
+    hits << "rhythm: kick " << kick << ", snare " << snare << ", hat " << hat << ", bass " << bass << " of "
+         << out.steps << " steps";
+    out.report.push_back(hits.str());
+    std::ostringstream patterns;
+    patterns << "patterns: notes " << built->notes.pattern_count() << ", levels " << built->levels.pattern_count()
+             << " (changed " << built->changed << " steps)";
+    out.report.push_back(patterns.str());
+    return out;
+}
+
 }  // namespace
 
 const char* style_name(Style style) {
@@ -105,12 +140,14 @@ const char* style_name(Style style) {
             return "chiptune";
         case Style::Melody:
             return "melody";
+        case Style::Rhythm:
+            return "rhythm";
     }
     return "chiptune";
 }
 
 std::optional<Style> style_from_name(std::string_view name) {
-    for (const Style style : {Style::Chiptune, Style::Melody}) {
+    for (const Style style : {Style::Chiptune, Style::Melody, Style::Rhythm}) {
         if (name == style_name(style)) {
             return style;
         }
@@ -127,6 +164,8 @@ Arrangement arrange(Style style, const Analysis& analysis, int tolerance, bool l
             return arrange_chiptune_style(analysis, tolerance, loop);
         case Style::Melody:
             return arrange_melody_style(analysis, loop);
+        case Style::Rhythm:
+            return arrange_rhythm_style(analysis, tolerance, loop);
     }
     throw std::invalid_argument("distill: unknown style");
 }

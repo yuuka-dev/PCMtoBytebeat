@@ -276,7 +276,7 @@ DistillOptions parse_distill(std::span<const std::string> args) {
             const std::string& v = value();
             const std::optional<distill::Style> style = distill::style_from_name(v);
             if (!style) {
-                throw UsageError("invalid --style '" + v + "' (expected: chiptune or melody)");
+                throw UsageError("invalid --style '" + v + "' (expected: chiptune, melody or rhythm)");
             }
             o.style = *style;
         } else if (arg == "--loop") {
@@ -351,9 +351,9 @@ std::string usage_text() {
            "                  [--dither none|tpdf] [--normalize]\n"
            "  wav2beat render <expr.txt> -o <out.wav> [--rate 8000] [--duration SEC]\n"
            "                  [--ref <input>] [--ref-start SEC]\n"
-           "  wav2beat distill <input> -o <out.txt> [--style chiptune|melody] [--rate 8000]\n"
-           "                  [--dialect js|c] [--start SEC] [--duration SEC] [--bpm BPM] [--loop]\n"
-           "                  [--detect-loop] [--tolerance 0..8]\n"
+           "  wav2beat distill <input> -o <out.txt> [--style chiptune|melody|rhythm]\n"
+           "                  [--rate 8000] [--dialect js|c] [--start SEC] [--duration SEC]\n"
+           "                  [--bpm BPM] [--loop] [--detect-loop] [--tolerance 0..8]\n"
            "\n"
            "encode:\n"
            "  <input>      WAV, MP3 or FLAC file\n"
@@ -381,6 +381,7 @@ std::string usage_text() {
            "  -o <file>      where to write the expression ('-o -' writes it to stdout)\n"
            "  --style        chiptune: three voices and noise, played from pattern tables (default)\n"
            "                 melody  : the melody alone, as a one-line t*\"...\"[t/N] sawtooth\n"
+           "                 rhythm  : kick, snare, hi-hat and bass, played from pattern tables\n"
            "  --rate         output sample rate in Hz, 4000..48000 (default 8000)\n"
            "  --dialect      js (default) or c, as for encode\n"
            "  --start        start position in seconds (default 0)\n"

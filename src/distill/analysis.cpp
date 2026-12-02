@@ -377,7 +377,7 @@ Analysis first_steps(const Analysis& analysis, std::size_t steps) {
     return out;
 }
 
-std::vector<std::uint8_t> onset_levels(std::span<const double> energy, double floor) {
+std::vector<double> onset_strengths(std::span<const double> energy, double floor) {
     const std::size_t steps = energy.size();
     std::vector<double> rises(steps, 0.0);
     double largest = 0.0;
@@ -391,13 +391,21 @@ std::vector<std::uint8_t> onset_levels(std::span<const double> energy, double fl
         rises[s] = std::max(0.0, energy[s] - std::max(previous, floor_level));
         largest = std::max(largest, rises[s]);
     }
-    std::vector<std::uint8_t> levels(steps, 0);
     const double reference = std::max({percentile(rises, 0.95), 0.25 * largest, floor});
     if (!(reference > 0.0)) {
-        return levels;
+        return std::vector<double>(steps, 0.0);
     }
-    for (std::size_t s = 0; s < steps; ++s) {
-        levels[s] = quantize_level(rises[s] / reference, kOnsetSteps);
+    for (double& rise : rises) {
+        rise /= reference;
+    }
+    return rises;
+}
+
+std::vector<std::uint8_t> onset_levels(std::span<const double> energy, double floor) {
+    const std::vector<double> strengths = onset_strengths(energy, floor);
+    std::vector<std::uint8_t> levels(strengths.size(), 0);
+    for (std::size_t s = 0; s < strengths.size(); ++s) {
+        levels[s] = quantize_level(strengths[s], kOnsetSteps);
     }
     return levels;
 }

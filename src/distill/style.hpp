@@ -23,9 +23,10 @@ namespace w2b::distill {
 enum class Style {
     Chiptune,  // 3 声 + ノイズ（矩形波 2・三角波 1・ノイズ）．パターン辞書で鳴らす
     Melody,    // 旋律だけの 1 行式（のこぎり波）
+    Rhythm,    // 打楽器（キック・スネア・ハット）とベース．パターン辞書で鳴らす
 };
 
-// 表示・オプション用の名前（"chiptune" / "melody"）．
+// 表示・オプション用の名前（"chiptune" / "melody" / "rhythm"）．
 const char* style_name(Style style);
 
 // 名前からスタイルを引く．知らない名前なら nullopt．

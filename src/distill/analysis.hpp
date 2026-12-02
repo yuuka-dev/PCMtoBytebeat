@@ -58,10 +58,13 @@ Analysis first_steps(const Analysis& analysis, std::size_t steps);
 // 基準に対する割合 → 音量（0〜3）．steps は音量 1 / 2 / 3 の境．
 std::uint8_t quantize_level(double ratio, const std::array<double, 3>& steps);
 
-// エネルギーの列から，立ち上がり（打楽器）の音量（0〜3）をステップごとに決める．
+// エネルギーの列から，ステップごとの立ち上がり（打楽器）の強さを求める．
 //   - 立ち上がり = エネルギーが「直前のステップ」と「前後 8 ステップの中央値」の両方を超えて増えた分．
-//   - 音量は，曲の中の大きい立ち上がり（95 パーセンタイル，または最大の 1/4）に対する割合で決める．
+//   - 強さは，曲の中の大きい立ち上がり（95 パーセンタイル，または最大の 1/4）に対する割合（1 を超えることもある）．
 //   - floor は基準の下限（打楽器の無い曲で，わずかな揺れを音にしないため）．
+std::vector<double> onset_strengths(std::span<const double> energy, double floor);
+
+// onset_strengths を音量（0〜3）にしたもの．境は 0.3 / 0.5 / 0.75．
 std::vector<std::uint8_t> onset_levels(std::span<const double> energy, double floor);
 
 }  // namespace w2b::distill

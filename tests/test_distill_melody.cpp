@@ -214,6 +214,8 @@ TEST_CASE("ML6: 壊れた旋律は例外") {
 TEST_CASE("ST1: スタイルの名前") {
     CHECK(std::string(style_name(Style::Chiptune)) == "chiptune");
     CHECK(std::string(style_name(Style::Melody)) == "melody");
+    CHECK(std::string(style_name(Style::Rhythm)) == "rhythm");
+    CHECK(style_from_name("rhythm") == std::optional<Style>(Style::Rhythm));
     CHECK(style_from_name("chiptune") == std::optional<Style>(Style::Chiptune));
     CHECK(style_from_name("melody") == std::optional<Style>(Style::Melody));
     CHECK(style_from_name("") == std::nullopt);
@@ -223,7 +225,7 @@ TEST_CASE("ST1: スタイルの名前") {
 TEST_CASE("ST2: どのスタイルの式も，全 t で参照シンセと一致する") {
     const Song song = dfx::fixture_song(250);
     const Analysis analysis = analyze(dfx::render_clean(song), 8000, Grid{250.0, 0.0});
-    for (const Style style : {Style::Chiptune, Style::Melody}) {
+    for (const Style style : {Style::Chiptune, Style::Melody, Style::Rhythm}) {
         for (const bool loop : {false, true}) {
             CAPTURE(style_name(style));
             CAPTURE(loop);
@@ -248,6 +250,7 @@ TEST_CASE("ST2: どのスタイルの式も，全 t で参照シンセと一致�
     }
     CHECK_THROWS_AS(arrange(Style::Melody, Analysis{}, 0, false), std::invalid_argument);
     CHECK_THROWS_AS(arrange(Style::Chiptune, analysis, 9, false), std::invalid_argument);
+    CHECK_THROWS_AS(arrange(Style::Rhythm, analysis, 9, false), std::invalid_argument);
 }
 
 TEST_CASE("ST3: 照合は，式と参照シンセの食い違いを見つける") {
